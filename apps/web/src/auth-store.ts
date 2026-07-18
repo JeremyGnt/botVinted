@@ -41,7 +41,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const status = await response.json() as OwnerSessionStatus;
       set({ config, initialized: true, authenticated: status.authenticated, error: null });
     } catch {
-      set({ config, initialized: true, authenticated: false, error: "Guardian n’a pas pu joindre le serveur. Réessayez dans un instant." });
+      set({ config, initialized: true, authenticated: false, error: "VintBot n’a pas pu joindre le serveur. Réessayez dans un instant." });
     }
   },
 
@@ -50,7 +50,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       if (!get().config) {
         const configResponse = await fetch("/api/config", { headers: { accept: "application/json" }, cache: "no-store" });
-        if (!configResponse.ok) throw new Error("Guardian n’est pas encore disponible");
+        if (!configResponse.ok) throw new Error("VintBot n’est pas encore disponible");
         set({ config: await configResponse.json() as PublicConfig });
       }
       const response = await fetch("/api/auth/session", {

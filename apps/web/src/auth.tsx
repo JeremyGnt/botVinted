@@ -4,9 +4,9 @@ import { useAuthStore } from "./auth-store";
 
 function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
-    <div className={`brand-mark ${compact ? "compact" : ""}`} aria-label="PGA Guardian">
-      <span className="brand-glyph" aria-hidden>G</span>
-      <div><strong>PGA Guardian</strong><span>Personal Guardian Agent</span></div>
+    <div className={`brand-mark ${compact ? "compact" : ""}`} aria-label="VintBot">
+      <span className="brand-glyph" aria-hidden>V</span>
+      <div><strong>VintBot</strong><span>Veille Vinted</span></div>
     </div>
   );
 }
@@ -25,11 +25,11 @@ function Login() {
         <BrandMark />
         <div className="auth-copy">
           <p className="eyebrow">Accès propriétaire</p>
-          <h1>Bienvenue dans votre Guardian.</h1>
+          <h1>Bienvenue dans VintBot.</h1>
           <p>Saisissez votre code une seule fois. Cet iPhone restera connecté pendant six mois, sans email ni mot de passe.</p>
         </div>
         <form onSubmit={submit}>
-          <label>Code Guardian
+          <label>Code d’accès
             <div className="access-code-field">
               <input
                 type={visible ? "text" : "password"}
@@ -48,7 +48,7 @@ function Login() {
             </div>
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button full" disabled={loading}>{loading ? "Ouverture…" : "Ouvrir Guardian"}</button>
+          <button className="primary-button full" disabled={loading}>{loading ? "Ouverture…" : "Ouvrir VintBot"}</button>
         </form>
         <p className="privacy-note">Le code n’est jamais stocké dans la PWA. La session est protégée par un cookie sécurisé et inaccessible au JavaScript.</p>
       </section>
@@ -63,7 +63,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     void getPublicConfig()
       .then((config) => active ? initialize(config) : undefined)
       .catch(() => {
-        if (active) useAuthStore.setState({ initialized: true, authenticated: false, error: "Guardian démarre encore. Touchez Ouvrir Guardian pour réessayer." });
+        if (active) useAuthStore.setState({ initialized: true, authenticated: false, error: "VintBot démarre encore. Touchez Ouvrir VintBot pour réessayer." });
       });
     return () => { active = false; };
   }, [initialize]);

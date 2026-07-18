@@ -51,9 +51,9 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("push", (event: PushEvent) => {
   let raw: Record<string, any> = {};
-  try { raw = event.data?.json() ?? {}; } catch { raw = { notification: { title: "PGA Guardian", body: event.data?.text() ?? "Nouvelle annonce détectée" } }; }
+  try { raw = event.data?.json() ?? {}; } catch { raw = { notification: { title: "VintBot", body: event.data?.text() ?? "Nouvelle annonce détectée" } }; }
   const notification = raw.notification ?? raw;
-  const title = notification.title || "PGA Guardian";
+  const title = notification.title || "VintBot";
   const navigate = notification.navigate || notification.data?.navigate || "/";
   const badgeCount = Number(notification.app_badge || 1);
   const options: NotificationOptions & { image?: string; actions?: Array<{ action: string; title: string }> } = {

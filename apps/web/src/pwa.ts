@@ -19,7 +19,7 @@ export async function getPushSubscription(): Promise<PushSubscription | null> {
 }
 
 export async function enablePush(vapidPublicKey: string): Promise<PushSubscription> {
-  if (!isStandalone()) throw new Error("Installez d’abord PGA Guardian sur l’écran d’accueil.");
+  if (!isStandalone()) throw new Error("Installez d’abord VintBot sur l’écran d’accueil.");
   if (!("PushManager" in window) || !("serviceWorker" in navigator)) throw new Error("Web Push n’est pas disponible sur cet appareil.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("La permission de notification n’a pas été accordée.");

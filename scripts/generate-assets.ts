@@ -29,7 +29,7 @@ for (const [width, height, name] of sizes) {
     const logoSize = Math.round(width * 0.25);
     const logo = await sharp(master).resize(logoSize, logoSize).png().toBuffer();
     const text = Buffer.from(`<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-      <text x="50%" y="${Math.round(height * 0.61)}" text-anchor="middle" fill="${foreground}" font-family="-apple-system,BlinkMacSystemFont,Arial" font-size="${Math.round(width * 0.072)}" font-weight="750">PGA Guardian</text>
+      <text x="50%" y="${Math.round(height * 0.61)}" text-anchor="middle" fill="${foreground}" font-family="-apple-system,BlinkMacSystemFont,Arial" font-size="${Math.round(width * 0.072)}" font-weight="750">VintBot</text>
       <text x="50%" y="${Math.round(height * 0.655)}" text-anchor="middle" fill="${subtitle}" font-family="-apple-system,BlinkMacSystemFont,Arial" font-size="${Math.round(width * 0.032)}">Votre veille personnelle</text>
     </svg>`);
     await sharp({ create: { width, height, channels: 4, background } })

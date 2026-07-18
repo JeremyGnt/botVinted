@@ -104,14 +104,9 @@ function useAppRoute() {
     return () => window.removeEventListener("popstate", change);
   }, []);
   const navigate = (next: string) => {
-    const updateRoute = () => {
-      window.history.pushState({}, "", next);
-      setPath(new URL(next, window.location.origin).pathname);
-      window.scrollTo({ top: 0 });
-    };
-    if ("startViewTransition" in document && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      (document as Document & { startViewTransition: (callback: () => void) => void }).startViewTransition(updateRoute);
-    } else updateRoute();
+    window.history.pushState({}, "", next);
+    setPath(new URL(next, window.location.origin).pathname);
+    window.scrollTo({ top: 0, behavior: "auto" });
   };
   return { path, navigate };
 }
@@ -119,7 +114,7 @@ function useAppRoute() {
 function UpdatePrompt() {
   const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW({ immediate: true });
   if (!needRefresh) return null;
-  return <div className="update-prompt"><div><strong>Mise à jour prête</strong><span>Guardian vient d’être amélioré.</span></div><button onClick={() => void updateServiceWorker(true)}>Actualiser</button><button className="icon-button" onClick={() => setNeedRefresh(false)} aria-label="Fermer"><Icon name="close" /></button></div>;
+  return <div className="update-prompt"><div><strong>Mise à jour prête</strong><span>VintBot vient d’être amélioré.</span></div><button onClick={() => void updateServiceWorker(true)}>Actualiser</button><button className="icon-button" onClick={() => setNeedRefresh(false)} aria-label="Fermer"><Icon name="close" /></button></div>;
 }
 
 function Toast() {
@@ -461,14 +456,14 @@ function SettingsPage() {
     </div></section>
     <section className="settings-section"><h2>Notifications</h2>
       {settings.isLoading ? <SettingCardSkeleton/> : <div className="setting-card featured"><div className="setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={pushEnabled ? "secondary-button" : "primary-button"} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>}
-      {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône Guardian et revenez ici.</p></div>}
+      {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône VintBot et revenez ici.</p></div>}
       {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="bell"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
     </section>
-    <section className="settings-section"><h2>Ouverture d’une alerte</h2>{settings.isLoading ? <ChoiceCardsSkeleton/> : <div className="choice-cards" role="radiogroup" aria-label="Destination des alertes"><button role="radio" aria-checked={pushDestination === "guardian"} className={pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Dans l’app</strong><span>Fiche Guardian avec photos et détails</span></button><button role="radio" aria-checked={pushDestination === "vinted"} className={pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Dans Safari</strong><span>Ouvrir directement l’annonce Vinted</span></button></div>}</section>
+    <section className="settings-section"><h2>Ouverture d’une alerte</h2>{settings.isLoading ? <ChoiceCardsSkeleton/> : <div className="choice-cards" role="radiogroup" aria-label="Destination des alertes"><button role="radio" aria-checked={pushDestination === "guardian"} className={pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Dans l’app</strong><span>Fiche VintBot avec photos et détails</span></button><button role="radio" aria-checked={pushDestination === "vinted"} className={pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Dans Safari</strong><span>Ouvrir directement l’annonce Vinted</span></button></div>}</section>
     <section className="settings-section"><h2>Santé du service</h2>{status.isLoading ? <StatusSkeleton/> : <><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></>}</section>
     <section className="settings-section"><h2>Stockage local</h2>{settings.isLoading ? <SettingCardSkeleton/> : <div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div>}</section>
-    <button className="logout-button" onClick={() => void signOut()}>Verrouiller Guardian et effacer le cache local</button>
-    <footer className="app-footer"><span className="app-footer-mark" aria-hidden>G</span><span>PGA Guardian 1.0 · Conçu pour iPhone</span></footer>
+    <button className="logout-button" onClick={() => void signOut()}>Verrouiller VintBot et effacer le cache local</button>
+    <footer className="app-footer"><span className="app-footer-mark" aria-hidden>V</span><span>VintBot 1.0 · Conçu pour iPhone</span></footer>
   </>;
 }
 
@@ -495,7 +490,7 @@ function DetailSkeleton() { return <div className="detail-skeleton" aria-label="
 function OpenRedirect({ id, navigate }: { id: string; navigate: (path: string) => void }) {
   const item = useQuery({ queryKey: ["item", id], queryFn: () => apiFetch<FeedItem>(`/api/items/${id}`) });
   useEffect(() => { if (item.data?.url) window.location.replace(item.data.url); }, [item.data]);
-  return <main className="redirect-screen"><BrandMark/><span className="loader"/><h1>Ouverture de l’article…</h1><p>Vous allez être redirigé vers Vinted dans Safari.</p>{item.data && <a className="primary-button" href={item.data.url}>Continuer</a>}{item.isError && <button className="secondary-button" onClick={() => navigate(`/items/${id}`)}>Ouvrir la fiche Guardian</button>}</main>;
+  return <main className="redirect-screen"><BrandMark/><span className="loader"/><h1>Ouverture de l’article…</h1><p>Vous allez être redirigé vers Vinted dans Safari.</p>{item.data && <a className="primary-button" href={item.data.url}>Continuer</a>}{item.isError && <button className="secondary-button" onClick={() => navigate(`/items/${id}`)}>Ouvrir la fiche VintBot</button>}</main>;
 }
 
 function BottomNav() {

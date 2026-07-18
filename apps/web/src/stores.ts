@@ -60,17 +60,12 @@ export const useUiStore = create<UiState>((set) => ({
   toast: null,
   theme: initialTheme,
   setTab: (tab) => {
-    const updateTab = () => {
-      const url = new URL(window.location.href);
-      url.pathname = "/";
-      url.searchParams.set("tab", tab);
-      window.history.pushState({}, "", url);
-      set({ tab });
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    };
-    if ("startViewTransition" in document && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      (document as Document & { startViewTransition: (callback: () => void) => void }).startViewTransition(updateTab);
-    } else updateTab();
+    const url = new URL(window.location.href);
+    url.pathname = "/";
+    url.searchParams.set("tab", tab);
+    window.history.pushState({}, "", url);
+    set({ tab });
+    window.scrollTo({ top: 0, behavior: "auto" });
   },
   setSearchFilter: (searchFilter) => set({ searchFilter }),
   openSearchModal: (editingSearch) => set({ searchModalOpen: true, editingSearch: editingSearch ?? null }),

@@ -231,7 +231,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       const owner = await ownerId(request);
       if (!push.isConfigured()) throw new HttpError(503, "PUSH_NOT_CONFIGURED", "Les clés VAPID ne sont pas configurées");
       const result = await push.sendToOwner(owner, {
-        title: "PGA Guardian veille sur vos recherches",
+        title: "VintBot veille sur vos recherches",
         body: "Les notifications fonctionnent, même lorsque la PWA est fermée.",
         navigate: "/?source=test-push", icon: "/icons/icon-192.png", badge: 1, tag: "pga-test"
       });
@@ -270,7 +270,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       return readFileSync(resolve(webDist, "index.html"));
     });
   } else {
-    app.get("/", () => ({ name: "PGA Guardian API", devApp: config.appUrl, repository: repository.kind }));
+    app.get("/", () => ({ name: "VintBot API", devApp: config.appUrl, repository: repository.kind }));
   }
 
   if (dependencies.startWorker !== false) worker.start();

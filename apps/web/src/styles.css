@@ -1216,7 +1216,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 :root[data-theme="dark"] .color-picker button { background: #fff !important; filter: grayscale(1); }
 
 /* Interaction polish: immediate feedback without card zoom, and calm floating chrome. */
-:root { --nav-height: 4.35rem; }
+:root { --nav-height: 4rem; }
 .feed-card,
 .feed-card-open,
 .feed-card:hover,
@@ -1243,10 +1243,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .bottom-nav {
   top: auto;
   left: 50%;
-  transform: translateX(-50%);
+  -webkit-transform: translate3d(-50%, 0, 0);
+  transform: translate3d(-50%, 0, 0);
+  will-change: transform;
   width: min(calc(100% - 1.25rem), 25rem);
-  height: 4.05rem;
-  bottom: max(.65rem, env(safe-area-inset-bottom));
+  height: 3.75rem;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + .65rem);
   grid-template-columns: repeat(3, 1fr);
   gap: 0;
   padding: .35rem;
@@ -1259,7 +1261,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .bottom-nav button {
   position: relative;
-  min-height: 3.35rem;
+  min-height: 3.05rem;
   gap: .24rem;
   border-radius: 1.12rem;
   color: var(--tertiary);
@@ -1395,8 +1397,7 @@ body::before { display: none; }
   width: min(100%, var(--content-width));
   padding: calc(env(safe-area-inset-top) + 1.5rem) 1.1rem calc(var(--nav-height) + env(safe-area-inset-bottom) + 1.75rem);
 }
-.app-content > * { animation: page-content-in 280ms cubic-bezier(.2,.8,.2,1) both; }
-@keyframes page-content-in { from { opacity: 0; transform: translateY(.55rem); } }
+.app-content > * { animation: none; }
 
 .app-header { align-items: center; gap: .8rem; margin-bottom: 1.5rem; }
 .header-mark {
@@ -1576,7 +1577,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
     padding: .45rem;
     border-radius: 1.35rem;
   }
-  .bottom-nav button { min-height: 3.8rem; border-radius: .95rem; }
+  .bottom-nav button { min-height: 3.5rem; border-radius: .95rem; }
   .floating-add { right: max(1.8rem, calc((100vw - 74rem) / 2)); bottom: 1.8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1592,6 +1593,9 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .bottom-nav button.active { background: #d1d1d6; color: #1d1d1f; }
 .bottom-nav button.active .icon { stroke-width: 2.1; }
 :root[data-theme="dark"] .bottom-nav button.active { background: #636366; color: #ffffff; }
+
+/* VintBot's mark stays deliberately monochrome in every theme. */
+.brand-glyph, .app-footer-mark { border-color: #e5e5e5; background: #fff; color: #000; }
 
 /* Blue controls stay crisp: no luminous halo or spreading shadow. */
 .floating-add { box-shadow: 0 .55rem 1.35rem rgba(0, 0, 0, .17); }

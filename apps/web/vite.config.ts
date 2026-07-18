@@ -16,9 +16,9 @@ export default defineConfig({
       includeAssets: ["icons/*.png", "splash/*.png"],
       manifest: {
         id: "/",
-        name: "PGA Guardian",
-        short_name: "Guardian",
-        description: "Votre agent personnel de veille d’annonces.",
+        name: "VintBot",
+        short_name: "VintBot",
+        description: "Votre assistant personnel de veille d’annonces Vinted.",
         lang: "fr-FR",
         dir: "ltr",
         start_url: "/?source=pwa",
