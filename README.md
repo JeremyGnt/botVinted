@@ -12,7 +12,7 @@ Le dépôt inclut une démonstration complète et déterministe. Il ne contient 
 - Backend Bun/Elysia servant l’API, le build statique et un worker permanent.
 - Baseline silencieuse, déduplication, dates de publication, leases PostgreSQL, backoff, outbox et notifications groupées.
 - Web Push standard VAPID avec payload déclaratif et repli Service Worker.
-- Supabase Auth par OTP email, PostgreSQL, RLS, Realtime et migration complète.
+- Supabase Auth par lien sécurisé ou OTP email, PostgreSQL, RLS, Realtime et migration complète.
 - Provider mock avec annonces progressives, rafales, doublons, retard et panne facultative.
 - Tests Vitest/Playwright, Dockerfile, Railway et GitHub Actions.
 
@@ -48,7 +48,7 @@ bun run check
 1. Le dépôt est lié au projet Supabase `botVinted` (`eu-central-1`) via `supabase/config.toml`.
 2. Les migrations versionnées de `supabase/migrations` sont déjà appliquées au projet distant. Pour un autre projet, utilisez `supabase db push`.
 3. Dans Authentication, désactivez les inscriptions publiques. Le client utilise déjà `shouldCreateUser: false`.
-4. Dans le modèle d’email Magic Link, remplacez le lien par un code visible avec `{{ .Token }}` afin que le code puisse être saisi dans la PWA installée.
+4. Le client accepte le Magic Link par défaut et les codes OTP. Pour afficher `{{ .Token }}` dans un projet récent, configurez un SMTP personnalisé ou un plan autorisant la personnalisation des modèles email.
 5. Configurez un SMTP personnalisé pour un envoi OTP fiable en production.
 6. Renseignez `.env` :
 
@@ -93,7 +93,7 @@ Sur l’iPhone 17 :
 1. Ouvrez le domaine HTTPS dans Safari.
 2. Touchez Partager, puis **Sur l’écran d’accueil** et laissez **Ouvrir comme app web** activé.
 3. Ouvrez PGA Guardian depuis son icône.
-4. Connectez-vous avec le code email.
+4. Connectez-vous avec le lien sécurisé reçu par email, ou avec le code si votre modèle email en fournit un.
 5. Ouvrez Réglages, puis touchez **Activer** dans Web Push iPhone.
 6. Envoyez une notification de test et verrouillez l’iPhone.
 
