@@ -270,6 +270,7 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
 }
 
 function SearchesPage() {
+  const openSearchModal = useUiStore((state) => state.openSearchModal);
   const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
   return <>
     {searches.isLoading && <div className="search-list"><div className="search-card skeleton-card"/><div className="search-card skeleton-card"/></div>}
