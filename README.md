@@ -7,7 +7,7 @@ Le catalogue est collecté par le provider Vinted Playwright Stealth autorisé. 
 ## Ce qui est livré
 
 - React 19, TypeScript, Vite, Tailwind CSS, TanStack Query persistant dans IndexedDB et Zustand.
-- PWA plein écran, safe areas, dark mode, pull-to-refresh, swipe, carousel, feed offline et mise à jour contrôlée du service worker.
+- PWA plein écran, safe areas, dark mode, pull-to-refresh, carrousel photo, feed offline et mise à jour contrôlée du service worker.
 - Icônes 180/192/512/1024, variante maskable et dix splash screens clair/sombre pour la famille iPhone 17 et des tailles récentes.
 - Backend Bun/Elysia servant l’API, le build statique et un worker permanent.
 - Baseline silencieuse, déduplication, dates de publication, leases PostgreSQL, backoff, outbox et notifications groupées.

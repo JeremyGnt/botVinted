@@ -166,29 +166,24 @@ function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unkno
 
 function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolean }) {
   const [index, setIndex] = useState(0);
+  const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
   const ref = useRef<HTMLDivElement>(null);
+  const images = item.images.filter((image) => Boolean(image.url) && !failedImages.has(image.url));
   const onScroll = () => {
     const element = ref.current;
     if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
   };
   return <div className={`carousel-wrap ${large ? "large" : ""}`}>
     <div className="carousel" ref={ref} onScroll={onScroll}>
-      {item.images.length ? item.images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} decoding="async" />)
+      {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} decoding="async" onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
         : <div className="image-fallback"><Icon name="shield" size={42}/></div>}
     </div>
-    {item.images.length > 1 && <div className="carousel-dots">{item.images.map((_, dot) => <span key={dot} className={dot === index ? "active" : ""}/>)}</div>}
+    {images.length > 1 && <div className="carousel-dots">{images.map((_, dot) => <span key={dot} className={dot === index ? "active" : ""}/>)}</div>}
   </div>;
 }
 
 function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string) => void }) {
   const queryClient = useQueryClient();
-  const showToast = useUiStore((state) => state.showToast);
-  const [translate, setTranslate] = useState(0);
-  const dragStart = useRef<{ x: number; y: number; origin: number; intent: "pending" | "horizontal" | "vertical" } | null>(null);
-  const translateLive = useRef(0);
-  const velocityHistory = useRef<Array<{ x: number; time: number }>>([]);
-  const spring = useRef<(() => void) | null>(null);
-  const updateTranslate = (value: number) => { translateLive.current = value; setTranslate(value); };
   const markRead = useMutation({
     mutationFn: (read: boolean) => apiFetch(`/api/items/${item.id}/read`, { method: "POST", ...jsonBody({ read }) }),
     onMutate: async (read) => {
@@ -197,62 +192,19 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
     },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["feed"] })
   });
-  const onPointerDown = (event: ReactPointerEvent) => {
-    if (!event.isPrimary || event.button !== 0 || event.clientX < 28) return;
-    spring.current?.();
-    dragStart.current = { x: event.clientX, y: event.clientY, origin: translateLive.current, intent: "pending" };
-    velocityHistory.current = [{ x: event.clientX, time: performance.now() }];
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const onPointerMove = (event: ReactPointerEvent) => {
-    if (!dragStart.current) return;
-    const dx = event.clientX - dragStart.current.x;
-    const dy = event.clientY - dragStart.current.y;
-    if (dragStart.current.intent === "pending") {
-      if (Math.hypot(dx, dy) < 10) return;
-      dragStart.current.intent = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
-    }
-    if (dragStart.current.intent !== "horizontal") return;
-    const raw = dragStart.current.origin + dx;
-    const constrained = raw > 0 ? rubberband(raw, 112) : raw < -112 ? -112 + rubberband(raw + 112, 112) : raw;
-    updateTranslate(constrained);
-    const history = velocityHistory.current;
-    history.push({ x: event.clientX, time: performance.now() });
-    velocityHistory.current = history.slice(-5);
-  };
-  const onPointerUp = () => {
-    if (!dragStart.current) return;
-    const history = velocityHistory.current;
-    const last = history.at(-1);
-    const first = history.find((sample) => last && last.time - sample.time <= 100) ?? history[0];
-    const velocity = first && last && last.time > first.time ? ((last.x - first.x) / (last.time - first.time)) * 1000 : 0;
-    const projected = translateLive.current + project(velocity, 0.99);
-    const commits = dragStart.current.intent === "horizontal" && Math.abs(projected + 112) < Math.abs(projected);
-    if (commits) {
-      markRead.mutate(true);
-      showToast("Annonce marquée comme vue — touchez l’œil pour annuler");
-    }
-    dragStart.current = null;
-    spring.current?.();
-    spring.current = springValue({
-      from: translateLive.current,
-      target: 0,
-      velocity,
-      damping: Math.abs(velocity) > 120 ? 0.8 : 1,
-      response: Math.abs(velocity) > 120 ? 0.3 : 0.4,
-      onUpdate: (value) => updateTranslate(value > 0 ? rubberband(value, 112) : value < -112 ? -112 + rubberband(value + 112, 112) : value)
-    });
+  const openItem = () => {
+    if (!item.isRead) markRead.mutate(true);
+    navigate(`/items/${item.id}`);
   };
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
-    <div className="swipe-action"><Icon name="check"/><span>Vue</span></div>
-    <div className="feed-card-inner" style={{ transform: `translateX(${translate}px)` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <button type="button" className="feed-card-open" onClick={openItem} aria-label={`Ouvrir l’annonce ${item.title}`}>
       <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div></div>
       <div className="card-content">
-        <button className="card-title" onClick={() => navigate(`/items/${item.id}`)}><span>{item.title}</span><Icon name="chevron" size={20}/></button>
+        <div className="card-title"><span>{item.title}</span><Icon name="chevron" size={20}/></div>
         <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition === "very_good" ? "Très bon état" : "Bon état"].filter(Boolean).join(" · ")}</span></div>
-        <div className="card-actions"><button className="ghost-button" onClick={() => markRead.mutate(!item.isRead)} aria-label={item.isRead ? "Marquer comme non vue" : "Marquer comme vue"}><Icon name="eye" size={19}/>{item.isRead ? "Revoir" : "Marquer vue"}</button><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer">Voir l’article <Icon name="external" size={17}/></a></div>
       </div>
-    </div>
+    </button>
+    <div className="card-actions"><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (!item.isRead) markRead.mutate(true); }}>Voir l’article sur Vinted <Icon name="external" size={17}/></a></div>
   </article>;
 }
 
@@ -484,6 +436,7 @@ function SettingsPage() {
   const [pushBusy, setPushBusy] = useState(false);
   useEffect(() => { void getPushSubscription().then((subscription) => setPushEnabled(Boolean(subscription))); }, []);
   const updateSettings = useMutation({ mutationFn: (input: Partial<UserSettings>) => apiFetch<UserSettings>("/api/settings", { method: "PATCH", ...jsonBody(input) }), onSuccess: (data) => { queryClient.setQueryData(["settings"], data); showToast("Préférences enregistrées"); } });
+  const pushDestination = settings.data?.pushDestination ?? "guardian";
   const togglePush = async () => {
     setPushBusy(true);
     try {
@@ -510,7 +463,7 @@ function SettingsPage() {
       {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône Guardian et revenez ici.</p></div>}
       {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="bell"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
     </section>
-    <section className="settings-section"><h2>Ouverture d’une alerte</h2><div className="choice-cards"><button className={settings.data?.pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Fiche Guardian</strong><span>Contexte, photos et état de lecture</span></button><button className={settings.data?.pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Vinted direct</strong><span>Redirection immédiate vers Safari</span></button></div></section>
+    <section className="settings-section"><h2>Ouverture d’une alerte</h2><div className="choice-cards" role="radiogroup" aria-label="Destination des alertes"><button role="radio" aria-checked={pushDestination === "guardian"} className={pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Dans l’app</strong><span>Fiche Guardian avec photos et détails</span></button><button role="radio" aria-checked={pushDestination === "vinted"} className={pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Dans Safari</strong><span>Ouvrir directement l’annonce Vinted</span></button></div></section>
     <section className="settings-section"><h2>Santé du service</h2><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></section>
     <section className="settings-section"><h2>Stockage local</h2><div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div></section>
     <button className="logout-button" onClick={() => void signOut()}>Verrouiller Guardian et effacer le cache local</button>
