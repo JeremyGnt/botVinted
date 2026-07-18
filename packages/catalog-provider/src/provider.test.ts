@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CatalogItem, SavedSearch } from "@pga/contracts";
-import { itemMatchesSearch, normalizeSearchText } from "./index";
+import { createCatalogProvider, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const search: SavedSearch = {
   id: "s1", ownerId: "u1", provider: "mock", name: "Test", query: "merinos", includeTerms: ["uniqlo"],
@@ -20,4 +22,18 @@ describe("matching du provider", () => {
   it("normalise les accents et la casse", () => expect(normalizeSearchText("  MÉRINOS ")).toBe("merinos"));
   it("applique inclusions, exclusions et bornes", () => expect(itemMatchesSearch(item, search)).toBe(true));
   it("rejette une exclusion", () => expect(itemMatchesSearch({ ...item, description: "Légèrement taché" }, search)).toBe(false));
+
+  it("exige la confirmation d’autorisation avant d’activer Vinted", () => {
+    vi.stubEnv("CATALOG_PROVIDER", "vinted-playwright");
+    vi.stubEnv("VINTED_AUTHORIZATION_CONFIRMED", "false");
+    expect(() => createCatalogProvider()).toThrow(/VINTED_AUTHORIZATION_CONFIRMED=true/);
+  });
+
+  it("construit le provider Vinted sans lancer Chromium prématurément", async () => {
+    vi.stubEnv("CATALOG_PROVIDER", "vinted-playwright");
+    vi.stubEnv("VINTED_AUTHORIZATION_CONFIRMED", "true");
+    const provider = createCatalogProvider();
+    expect(provider).toBeInstanceOf(VintedPlaywrightProvider);
+    await provider.close?.();
+  });
 });

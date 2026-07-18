@@ -65,7 +65,10 @@ export class PollingWorker {
     try {
       const result = await Promise.race([
         baseline ? this.provider.baseline(search) : this.provider.search(search),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timeout provider après 15 secondes")), 15_000))
+        new Promise<never>((_, reject) => setTimeout(
+          () => reject(new Error(`Timeout provider après ${this.config.providerTimeoutSeconds} secondes`)),
+          this.config.providerTimeoutSeconds * 1_000
+        ))
       ]);
       const persisted = await this.repository.persistProviderItems(search, result.items, baseline);
       const fresh = persisted.filter((entry) => entry.isNew);

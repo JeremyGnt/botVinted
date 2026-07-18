@@ -2,7 +2,7 @@
 
 PGA Guardian est une PWA personnelle iOS-first qui centralise des recherches d’annonces, détecte les nouveaux résultats côté serveur et envoie des notifications Web Push même lorsque l’iPhone est verrouillé.
 
-Le dépôt inclut une démonstration complète et déterministe. Il ne contient volontairement aucun scraper ni mécanisme de contournement anti-bot : les conditions Vinted interdisent l’utilisation de bots, scrapers et crawlers. Le passage en production nécessite une source de données autorisée implémentant `CatalogProvider`.
+Le dépôt inclut une démonstration complète et déterministe. Un provider Vinted Playwright Stealth est également disponible, mais reste désactivé par défaut et exige une confirmation explicite d’autorisation avant son démarrage.
 
 ## Ce qui est livré
 
@@ -13,12 +13,12 @@ Le dépôt inclut une démonstration complète et déterministe. Il ne contient 
 - Baseline silencieuse, déduplication, dates de publication, leases PostgreSQL, backoff, outbox et notifications groupées.
 - Web Push standard VAPID avec payload déclaratif et repli Service Worker.
 - Accès propriétaire sans email : code fort demandé une seule fois, session opaque révocable et cookie `HttpOnly` valable six mois, limitation de débit, PostgreSQL Supabase et RLS.
-- Provider mock avec annonces progressives, rafales, doublons, retard et panne facultative.
+- Provider mock avec annonces progressives, plus un provider Vinted Playwright Stealth optionnel, limité globalement à une navigation toutes les 20 secondes.
 - Tests Vitest/Playwright, Dockerfile, Railway et GitHub Actions.
 
 ## Démarrage en cinq minutes
 
-Prérequis : Bun 1.3.3 ou supérieur. Sur Windows :
+Prérequis : Bun 1.3.3 ou supérieur. Le provider Playwright demande aussi Node.js 20 ou supérieur ; l’image Docker le fournit déjà. Sur Windows :
 
 ```powershell
 powershell -c "irm bun.sh/install.ps1|iex"
@@ -114,12 +114,32 @@ interface CatalogProvider {
   getFilterDefinitions(market: string): Promise<FilterDefinition[]>;
   baseline(search: SavedSearch): Promise<ProviderSearchResult>;
   search(search: SavedSearch, cursor?: string): Promise<ProviderSearchResult>;
+  close?(): Promise<void>;
 }
 ```
 
-Chaque annonce doit fournir un identifiant externe stable, `publishedAt`, une URL HTTPS et une politique `mediaCacheAllowed`. Les filtres exposés par `getFilterDefinitions` construisent automatiquement le formulaire mobile. Une source live qui ne garantit pas l’identifiant ou la date ne doit pas être activée.
+Chaque annonce doit fournir un identifiant externe stable, `publishedAt`, une URL HTTPS et une politique `mediaCacheAllowed`. Les filtres exposés par `getFilterDefinitions` construisent automatiquement le formulaire mobile.
 
-La cadence de 60 secondes est un objectif conditionné par les limites contractuelles du fournisseur. Le worker mesure la durée de collecte et la latence p50/p95, applique une fenêtre de recouvrement, un timeout de 15 secondes et un backoff jusqu’à 15 minutes.
+### Provider Vinted Playwright Stealth
+
+Le provider lance Chromium avec `playwright-extra` et `puppeteer-extra-plugin-stealth` dans un petit processus Node isolé. Il conserve un contexte entre les collectes, ferme proprement Chromium à l’arrêt, refuse toute navigation hors de `https://www.vinted.fr/catalog` et n’exécute aucun solveur CAPTCHA. Les médias Vinted sont référencés mais marqués non copiables (`mediaCacheAllowed: false`). Comme les cartes catalogue n’exposent pas une date fiable, `publishedAt` correspond à la première observation ; la baseline et l’identifiant Vinted stable évitent de notifier les annonces déjà présentes.
+
+Pour l’activer :
+
+```dotenv
+CATALOG_PROVIDER=vinted-playwright
+VINTED_AUTHORIZATION_CONFIRMED=true
+VINTED_HEADLESS=true
+VINTED_MIN_INTERVAL_SECONDS=20
+VINTED_NAVIGATION_TIMEOUT_SECONDS=25
+VINTED_MAX_ITEMS=40
+PROVIDER_TIMEOUT_SECONDS=60
+POLL_INTERVAL_SECONDS=60
+```
+
+Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Le texte, l’ordre et les bornes de prix sont envoyés au catalogue ; les autres filtres sont appliqués localement sur les champs réellement présents dans les cartes.
+
+La cadence de 60 secondes est un objectif conditionné par les limites contractuelles du fournisseur. Le worker mesure la durée de collecte et la latence p50/p95, applique un timeout configurable et un backoff jusqu’à 15 minutes.
 
 ## Déploiement Railway
 

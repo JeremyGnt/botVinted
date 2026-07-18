@@ -19,6 +19,7 @@ export interface AppConfig {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   pollIntervalSeconds: number;
+  providerTimeoutSeconds: number;
   schedulerTickSeconds: number;
 }
 
@@ -29,6 +30,7 @@ function integer(name: string, fallback: number): number {
 
 export function loadConfig(): AppConfig {
   const demoMode = process.env.DEMO_MODE !== "false";
+  const liveCatalog = (process.env.CATALOG_PROVIDER ?? "mock").toLocaleLowerCase() !== "mock";
   const pollIntervalSeconds = demoMode
     ? integer("MOCK_POLL_INTERVAL_SECONDS", 20)
     : integer("POLL_INTERVAL_SECONDS", 60);
@@ -45,6 +47,7 @@ export function loadConfig(): AppConfig {
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? "",
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? "",
     pollIntervalSeconds,
+    providerTimeoutSeconds: integer("PROVIDER_TIMEOUT_SECONDS", liveCatalog ? 60 : 15),
     schedulerTickSeconds: Math.min(10, Math.max(2, Math.floor(pollIntervalSeconds / 3)))
   };
 }
