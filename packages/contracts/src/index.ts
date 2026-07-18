@@ -150,10 +150,12 @@ export interface PushSubscriptionInput {
 export interface PublicConfig {
   demoMode: boolean;
   appUrl: string;
-  supabaseUrl: string | null;
-  supabaseAnonKey: string | null;
   vapidPublicKey: string | null;
   pollIntervalSeconds: number;
+}
+
+export interface OwnerSessionStatus {
+  authenticated: boolean;
 }
 
 export interface WorkerStatus {

@@ -1,81 +1,80 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { PublicConfig } from "@pga/contracts";
+import type { OwnerSessionStatus, PublicConfig } from "@pga/contracts";
 import { create } from "zustand";
 
 interface AuthState {
   initialized: boolean;
   loading: boolean;
   config: PublicConfig | null;
-  client: SupabaseClient | null;
-  accessToken: string | null;
-  pendingEmail: string;
+  authenticated: boolean;
   error: string | null;
   initialize: (config: PublicConfig) => Promise<void>;
-  sendOtp: (email: string) => Promise<void>;
-  verifyOtp: (token: string) => Promise<void>;
+  unlock: (code: string) => Promise<void>;
   signOut: () => Promise<void>;
+}
+
+async function clearPrivateStorage(): Promise<void> {
+  await Promise.all([
+    "caches" in window ? caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))) : Promise.resolve(),
+    new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase("keyval-store");
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
+    })
+  ]);
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   loading: false,
   config: null,
-  client: null,
-  accessToken: null,
-  pendingEmail: "",
+  authenticated: false,
   error: null,
 
   initialize: async (config) => {
-    if (get().initialized) return;
+    if (get().initialized && get().config) return;
     if (config.demoMode) {
-      set({ config, initialized: true, accessToken: null });
+      set({ config, initialized: true, authenticated: true, error: null });
       return;
     }
-    if (!config.supabaseUrl || !config.supabaseAnonKey) {
-      set({ config, initialized: true, error: "Supabase public n’est pas configuré." });
-      return;
+    try {
+      const response = await fetch("/api/auth/session", {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+        cache: "no-store"
+      });
+      if (!response.ok) throw new Error("Session indisponible");
+      const status = await response.json() as OwnerSessionStatus;
+      set({ config, initialized: true, authenticated: status.authenticated, error: null });
+    } catch {
+      set({ config, initialized: true, authenticated: false, error: "Guardian n’a pas pu joindre le serveur. Réessayez dans un instant." });
     }
-    const client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "pga-owner-session" }
-    });
-    const { data } = await client.auth.getSession();
-    client.auth.onAuthStateChange((_event, session) => set({ accessToken: session?.access_token ?? null }));
-    set({ config, client, initialized: true, accessToken: data.session?.access_token ?? null });
   },
 
-  sendOtp: async (email) => {
-    const client = get().client;
-    if (!client) return;
+  unlock: async (code) => {
     set({ loading: true, error: null });
-    const appUrl = get().config?.appUrl ?? window.location.origin;
-    const { error } = await client.auth.signInWithOtp({
-      email,
-      options: { shouldCreateUser: false, emailRedirectTo: `${appUrl}/?auth=callback` }
-    });
-    if (error) set({ loading: false, error: error.message });
-    else set({ loading: false, pendingEmail: email });
-  },
-
-  verifyOtp: async (token) => {
-    const client = get().client;
-    const email = get().pendingEmail;
-    if (!client || !email) return;
-    set({ loading: true, error: null });
-    const { data, error } = await client.auth.verifyOtp({ email, token, type: "email" });
-    if (error) set({ loading: false, error: "Code invalide ou expiré." });
-    else set({ loading: false, accessToken: data.session?.access_token ?? null });
+    try {
+      if (!get().config) {
+        const configResponse = await fetch("/api/config", { headers: { accept: "application/json" }, cache: "no-store" });
+        if (!configResponse.ok) throw new Error("Guardian n’est pas encore disponible");
+        set({ config: await configResponse.json() as PublicConfig });
+      }
+      const response = await fetch("/api/auth/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ code })
+      });
+      const body = await response.json().catch(() => null) as { authenticated?: boolean; error?: { message?: string } } | null;
+      if (!response.ok || !body?.authenticated) throw new Error(body?.error?.message ?? "Code propriétaire incorrect");
+      set({ loading: false, authenticated: true, error: null });
+    } catch (error) {
+      set({ loading: false, authenticated: false, error: error instanceof Error ? error.message : "Accès impossible" });
+    }
   },
 
   signOut: async () => {
-    await get().client?.auth.signOut();
-    set({ accessToken: null, pendingEmail: "" });
-    await Promise.all([
-      caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))),
-      new Promise<void>((resolve) => {
-        const request = indexedDB.deleteDatabase("keyval-store");
-        request.onsuccess = request.onerror = request.onblocked = () => resolve();
-      })
-    ]);
+    await fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin", headers: { accept: "application/json" } }).catch(() => undefined);
+    set({ authenticated: false, error: null });
+    await clearPrivateStorage();
     window.location.reload();
   }
 }));

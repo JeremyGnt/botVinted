@@ -46,6 +46,48 @@ function relativeDate(iso: string) {
   return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(iso));
 }
 
+function rubberband(overshoot: number, dimension: number, constant = 0.55) {
+  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+}
+
+function project(initialVelocity: number, decelerationRate = 0.998) {
+  return (initialVelocity / 1000) * decelerationRate / (1 - decelerationRate);
+}
+
+function springValue({
+  from, target, velocity = 0, damping = 1, response = 0.4, onUpdate, onComplete
+}: {
+  from: number;
+  target: number;
+  velocity?: number;
+  damping?: number;
+  response?: number;
+  onUpdate: (value: number) => void;
+  onComplete?: () => void;
+}) {
+  let value = from;
+  let speed = velocity;
+  let frame = 0;
+  let previous = performance.now();
+  const omega = (Math.PI * 2) / Math.max(0.1, response);
+  const tick = (now: number) => {
+    const delta = Math.min((now - previous) / 1000, 1 / 30);
+    previous = now;
+    const acceleration = -2 * damping * omega * speed - omega * omega * (value - target);
+    speed += acceleration * delta;
+    value += speed * delta;
+    onUpdate(value);
+    if (Math.abs(speed) < 0.5 && Math.abs(target - value) < 0.5) {
+      onUpdate(target);
+      onComplete?.();
+      return;
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+  return () => cancelAnimationFrame(frame);
+}
+
 function useAppRoute() {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => {
@@ -55,19 +97,6 @@ function useAppRoute() {
   }, []);
   const navigate = (next: string) => { window.history.pushState({}, "", next); setPath(new URL(next, window.location.origin).pathname); window.scrollTo(0, 0); };
   return { path, navigate };
-}
-
-function useRealtimeRefresh() {
-  const client = useAuthStore((state) => state.client);
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    if (!client) return;
-    const channel = client.channel("guardian-feed").on("postgres_changes", { event: "INSERT", schema: "public", table: "search_matches" }, () => {
-      void queryClient.invalidateQueries({ queryKey: ["feed"] });
-      void queryClient.invalidateQueries({ queryKey: ["searches"] });
-    }).subscribe();
-    return () => { void client.removeChannel(channel); };
-  }, [client, queryClient]);
 }
 
 function UpdatePrompt() {
@@ -84,7 +113,7 @@ function Toast() {
 }
 
 function Header({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
-  return <header className="app-header"><div><p className="eyebrow">PGA Guardian</p><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action}</header>;
+  return <header className="app-header"><div className="header-copy"><p className="eyebrow">PGA Guardian</p><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action && <div className="header-action">{action}</div>}</header>;
 }
 
 function InstallCard() {
@@ -96,20 +125,29 @@ function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unkno
   const [distance, setDistance] = useState(0);
   const startY = useRef(0);
   const refreshing = useRef(false);
+  const spring = useRef<(() => void) | null>(null);
+  const latestDistance = useRef(0);
+  const updateDistance = (value: number) => { latestDistance.current = value; setDistance(value); };
+  const settle = (target: number, damping = 1, response = 0.4, onComplete?: () => void) => {
+    spring.current?.();
+    spring.current = springValue({ from: latestDistance.current, target, damping, response, onUpdate: updateDistance, onComplete });
+  };
   const onTouchStart = (event: React.TouchEvent) => { if (window.scrollY <= 0) startY.current = event.touches[0]?.clientY ?? 0; };
   const onTouchMove = (event: React.TouchEvent) => {
     if (!startY.current || window.scrollY > 0) return;
     const delta = Math.max(0, (event.touches[0]?.clientY ?? 0) - startY.current);
-    setDistance(Math.min(86, delta * 0.42));
+    updateDistance(rubberband(delta, 150));
   };
   const onTouchEnd = () => {
     if (distance > 54 && !refreshing.current) {
-      refreshing.current = true; setDistance(54);
-      void onRefresh().finally(() => { refreshing.current = false; setDistance(0); });
-    } else setDistance(0);
+      refreshing.current = true;
+      settle(54, 0.8, 0.3, () => {
+        void onRefresh().finally(() => { refreshing.current = false; settle(0); });
+      });
+    } else settle(0);
     startY.current = 0;
   };
-  return <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+  return <div className="pull-surface" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
     <div className={`pull-indicator ${distance > 54 ? "ready" : ""}`} style={{ height: distance }}><Icon name="refresh"/></div>{children}
   </div>;
 }
@@ -134,7 +172,11 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
   const queryClient = useQueryClient();
   const showToast = useUiStore((state) => state.showToast);
   const [translate, setTranslate] = useState(0);
-  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const dragStart = useRef<{ x: number; y: number; origin: number; intent: "pending" | "horizontal" | "vertical" } | null>(null);
+  const translateLive = useRef(0);
+  const velocityHistory = useRef<Array<{ x: number; time: number }>>([]);
+  const spring = useRef<(() => void) | null>(null);
+  const updateTranslate = (value: number) => { translateLive.current = value; setTranslate(value); };
   const markRead = useMutation({
     mutationFn: (read: boolean) => apiFetch(`/api/items/${item.id}/read`, { method: "POST", ...jsonBody({ read }) }),
     onMutate: async (read) => {
@@ -144,23 +186,50 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["feed"] })
   });
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (event.clientX < 28) return;
-    dragStart.current = { x: event.clientX, y: event.clientY };
+    if (!event.isPrimary || event.clientX < 28) return;
+    spring.current?.();
+    dragStart.current = { x: event.clientX, y: event.clientY, origin: translateLive.current, intent: "pending" };
+    velocityHistory.current = [{ x: event.clientX, time: performance.now() }];
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent) => {
     if (!dragStart.current) return;
     const dx = event.clientX - dragStart.current.x;
     const dy = event.clientY - dragStart.current.y;
-    if (Math.abs(dy) > Math.abs(dx)) return;
-    setTranslate(Math.max(-112, Math.min(0, dx)));
+    if (dragStart.current.intent === "pending") {
+      if (Math.hypot(dx, dy) < 10) return;
+      dragStart.current.intent = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
+    }
+    if (dragStart.current.intent !== "horizontal") return;
+    const raw = dragStart.current.origin + dx;
+    const constrained = raw > 0 ? rubberband(raw, 112) : raw < -112 ? -112 + rubberband(raw + 112, 112) : raw;
+    updateTranslate(constrained);
+    const history = velocityHistory.current;
+    history.push({ x: event.clientX, time: performance.now() });
+    velocityHistory.current = history.slice(-5);
   };
   const onPointerUp = () => {
-    if (translate < -74) {
+    if (!dragStart.current) return;
+    const history = velocityHistory.current;
+    const last = history.at(-1);
+    const first = history.find((sample) => last && last.time - sample.time <= 100) ?? history[0];
+    const velocity = first && last && last.time > first.time ? ((last.x - first.x) / (last.time - first.time)) * 1000 : 0;
+    const projected = translateLive.current + project(velocity, 0.99);
+    const commits = dragStart.current.intent === "horizontal" && Math.abs(projected + 112) < Math.abs(projected);
+    if (commits) {
       markRead.mutate(true);
       showToast("Annonce marquée comme vue — touchez l’œil pour annuler");
     }
-    setTranslate(0); dragStart.current = null;
+    dragStart.current = null;
+    spring.current?.();
+    spring.current = springValue({
+      from: translateLive.current,
+      target: 0,
+      velocity,
+      damping: Math.abs(velocity) > 120 ? 0.8 : 1,
+      response: Math.abs(velocity) > 120 ? 0.3 : 0.4,
+      onUpdate: (value) => updateTranslate(value > 0 ? rubberband(value, 112) : value)
+    });
   };
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
     <div className="swipe-action"><Icon name="check"/><span>Vue</span></div>
@@ -178,12 +247,13 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
 
 function FeedPage({ navigate }: { navigate: (path: string) => void }) {
   const { range, setRange, searchFilter, setSearchFilter } = useUiStore();
-  const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches") });
+  const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
   const feed = useInfiniteQuery({
     queryKey: ["feed", range, searchFilter],
     initialPageParam: "",
     queryFn: ({ pageParam }) => apiFetch<FeedPage>(`/api/feed?range=${range}&limit=20${searchFilter ? `&searchId=${encodeURIComponent(searchFilter)}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    refetchInterval: 15_000
   });
   const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
   return <PullToRefresh onRefresh={() => feed.refetch()}>
@@ -231,7 +301,7 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
 
 function SearchesPage() {
   const openSearchModal = useUiStore((state) => state.openSearchModal);
-  const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches") });
+  const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
   const active = searches.data?.filter((search) => search.enabled).length ?? 0;
   return <>
     <Header title="Mes recherches" subtitle={`${active} active${active > 1 ? "s" : ""} · surveillance côté serveur`} action={<button className="header-add" onClick={() => openSearchModal()}><Icon name="plus"/>Ajouter</button>}/>
@@ -349,7 +419,7 @@ function SettingsPage() {
     <section className="settings-section"><h2>Ouverture d’une alerte</h2><div className="choice-cards"><button className={settings.data?.pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Fiche Guardian</strong><span>Contexte, photos et état de lecture</span></button><button className={settings.data?.pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Vinted direct</strong><span>Redirection immédiate vers Safari</span></button></div></section>
     <section className="settings-section"><h2>Santé du service</h2><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></section>
     <section className="settings-section"><h2>Stockage local</h2><div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div></section>
-    {!config.demoMode && <button className="logout-button" onClick={() => void signOut()}>Se déconnecter et effacer le cache local</button>}
+    {!config.demoMode && <button className="logout-button" onClick={() => void signOut()}>Verrouiller Guardian et effacer le cache local</button>}
     <footer className="app-footer"><img src="/icons/icon-180.png" alt=""/><span>PGA Guardian 1.0 · Conçu pour iPhone</span></footer>
   </>;
 }
@@ -387,7 +457,6 @@ function Shell({ navigate }: { navigate: (path: string) => void }) {
 
 export function App() {
   const { path, navigate } = useAppRoute();
-  useRealtimeRefresh();
   const itemMatch = path.match(/^\/items\/([^/]+)$/);
   const openMatch = path.match(/^\/open\/([^/]+)$/);
   return <><UpdatePrompt/>{itemMatch ? <ItemDetail id={itemMatch[1]!} navigate={navigate}/> : openMatch ? <OpenRedirect id={openMatch[1]!} navigate={navigate}/> : <Shell navigate={navigate}/>}<Toast/></>;

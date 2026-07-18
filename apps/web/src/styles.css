@@ -251,6 +251,9 @@ img { display: block; max-width: 100%; }
 .auth-copy h1 { margin: 5px 0 9px; font-size: 30px; line-height: 1.04; letter-spacing: -1px; }
 .auth-copy p:not(.eyebrow) { margin: 0; color: var(--muted); line-height: 1.5; font-size: 13px; }
 .auth-card form { display: grid; gap: 14px; }
+.access-code-field { position: relative; }
+.access-code-field input { padding-right: 82px; letter-spacing: .7px; font-variant-numeric: tabular-nums; }
+.access-code-field button { position: absolute; top: 5px; right: 5px; min-height: 40px; padding: 0 11px; border: 0; border-radius: 11px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 750; }
 .privacy-note { margin: 15px 0 0; color: var(--muted); text-align: center; font-size: 10px; }
 .splash-loader { align-content: center; gap: 28px; }
 .loader { width: 24px; height: 24px; display: block; margin: auto; border: 3px solid var(--surface-3); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }

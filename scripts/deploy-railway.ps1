@@ -34,14 +34,21 @@ $values["DEMO_MODE"] = "false"
 $values["SUPABASE_SECRET_KEY"] = $secret
 
 $required = @(
-  "NODE_ENV", "PORT", "APP_URL", "SERVER_URL", "DEMO_MODE", "OWNER_EMAIL",
-  "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY",
+  "NODE_ENV", "PORT", "APP_URL", "SERVER_URL", "DEMO_MODE", "OWNER_ID",
+  "OWNER_ACCESS_CODE_HASH", "SUPABASE_URL", "SUPABASE_SECRET_KEY",
   "VAPID_SUBJECT", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CATALOG_PROVIDER",
   "POLL_INTERVAL_SECONDS", "MOCK_POLL_INTERVAL_SECONDS", "MOCK_FAILURES", "LOG_LEVEL"
 )
 
 foreach ($key in $required) {
   if (-not $values[$key]) { throw "Variable obligatoire absente : $key" }
+}
+
+if ($values["OWNER_ID"] -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
+  throw "OWNER_ID doit être un UUID valide."
+}
+if ($values["OWNER_ACCESS_CODE_HASH"] -notmatch '^[0-9a-fA-F]{64}$') {
+  throw "OWNER_ACCESS_CODE_HASH doit être le SHA-256 produit par bun run access:generate."
 }
 
 $arguments = @("variable", "set")

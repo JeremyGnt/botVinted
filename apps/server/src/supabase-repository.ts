@@ -62,6 +62,24 @@ export class SupabaseRepository implements Repository {
     this.client = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   }
 
+  async createOwnerSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void> {
+    const result = await this.client.from("owner_sessions").insert({ owner_id: ownerId, token_hash: tokenHash, expires_at: expiresAt });
+    if (result.error) throw new Error(`createOwnerSession: ${result.error.message}`);
+  }
+
+  async hasOwnerSession(ownerId: string, tokenHash: string): Promise<boolean> {
+    const { data, error } = await this.client.from("owner_sessions").select("token_hash")
+      .eq("owner_id", ownerId).eq("token_hash", tokenHash).is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (error) throw new Error(`hasOwnerSession: ${error.message}`);
+    return Boolean(data);
+  }
+
+  async revokeOwnerSession(ownerId: string, tokenHash: string): Promise<void> {
+    const result = await this.client.from("owner_sessions").update({ revoked_at: new Date().toISOString() })
+      .eq("owner_id", ownerId).eq("token_hash", tokenHash).is("revoked_at", null);
+    if (result.error) throw new Error(`revokeOwnerSession: ${result.error.message}`);
+  }
+
   async listSearches(ownerId: string): Promise<SavedSearch[]> {
     const data = assertResult(await this.client.from("saved_searches").select("*").eq("owner_id", ownerId).eq("archived", false).order("created_at", { ascending: false }), "listSearches");
     return (data as Row[]).map(mapSearch);
@@ -281,7 +299,11 @@ export class SupabaseRepository implements Repository {
   }
 
   async cleanup(retentionDays: number): Promise<void> {
-    const result = await this.client.from("items").delete().lt("first_seen_at", new Date(Date.now() - retentionDays * 86_400_000).toISOString());
-    if (result.error) throw new Error(`cleanup: ${result.error.message}`);
+    const [items, sessions] = await Promise.all([
+      this.client.from("items").delete().lt("first_seen_at", new Date(Date.now() - retentionDays * 86_400_000).toISOString()),
+      this.client.from("owner_sessions").delete().or(`expires_at.lte.${new Date().toISOString()},revoked_at.not.is.null`)
+    ]);
+    if (items.error) throw new Error(`cleanup: ${items.error.message}`);
+    if (sessions.error) throw new Error(`cleanupSessions: ${sessions.error.message}`);
   }
 }

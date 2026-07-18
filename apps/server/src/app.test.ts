@@ -3,9 +3,22 @@ import { MockCatalogProvider } from "@pga/catalog-provider";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { MemoryRepository } from "./memory-repository";
+import { hashOwnerAccessCode } from "./owner-session";
 
 function testApp() {
   const config = { ...loadConfig(), demoMode: true, appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000" };
+  return createApp({ config, repository: new MemoryRepository(false), provider: new MockCatalogProvider(), startWorker: false });
+}
+
+function protectedTestApp() {
+  const config = {
+    ...loadConfig(),
+    demoMode: false,
+    appUrl: "https://guardian.example.test",
+    serverUrl: "https://guardian.example.test",
+    ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
+    ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+  };
   return createApp({ config, repository: new MemoryRepository(false), provider: new MockCatalogProvider(), startWorker: false });
 }
 
@@ -26,5 +39,47 @@ describe("API PGA", () => {
       method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example" }, body: "{}"
     }));
     expect(response.status).toBe(403);
+  });
+
+  it("protège les données avec une session propriétaire persistante", async () => {
+    const { app } = protectedTestApp();
+    const anonymous = await app.handle(new Request("https://guardian.example.test/api/searches"));
+    expect(anonymous.status).toBe(401);
+
+    const rejected = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://guardian.example.test" },
+      body: JSON.stringify({ code: "PGA-WRONG-CODE-0000" })
+    }));
+    expect(rejected.status).toBe(401);
+
+    const unlocked = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://guardian.example.test" },
+      body: JSON.stringify({ code: "pga 7n4k 9q2m w8rx" })
+    }));
+    expect(unlocked.status).toBe(200);
+    const cookie = unlocked.headers.get("set-cookie");
+    expect(cookie).toContain("pga_owner_session=");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Strict");
+    expect(cookie).not.toContain("7N4K");
+
+    const authenticated = await app.handle(new Request("https://guardian.example.test/api/searches", {
+      headers: { cookie: cookie!.split(";")[0]! }
+    }));
+    expect(authenticated.status).toBe(200);
+
+    const locked = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
+      method: "DELETE",
+      headers: { origin: "https://guardian.example.test", cookie: cookie!.split(";")[0]! }
+    }));
+    expect(locked.status).toBe(200);
+    expect(locked.headers.get("set-cookie")).toContain("Max-Age=0");
+
+    const replay = await app.handle(new Request("https://guardian.example.test/api/searches", {
+      headers: { cookie: cookie!.split(";")[0]! }
+    }));
+    expect(replay.status).toBe(401);
   });
 });

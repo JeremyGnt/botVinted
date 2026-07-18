@@ -51,6 +51,9 @@ export interface PollRecord {
 
 export interface Repository {
   readonly kind: "memory" | "supabase";
+  createOwnerSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void>;
+  hasOwnerSession(ownerId: string, tokenHash: string): Promise<boolean>;
+  revokeOwnerSession(ownerId: string, tokenHash: string): Promise<void>;
   listSearches(ownerId: string): Promise<SavedSearch[]>;
   getSearch(ownerId: string, id: string): Promise<SavedSearch | null>;
   createSearch(ownerId: string, input: CreateSearchInput, pollIntervalSeconds: number): Promise<SavedSearch>;

@@ -16,7 +16,7 @@ additional_redirect_urls = [
 enable_signup = false
 
 [auth.email]
-enable_signup = true
+enable_signup = false
 enable_confirmations = true
 otp_expiry = 600
 otp_length = 6

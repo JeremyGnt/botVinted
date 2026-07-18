@@ -4,18 +4,26 @@ import { fileURLToPath } from "node:url";
 import { createCatalogProvider, type CatalogProvider } from "@pga/catalog-provider";
 import {
   createSearchSchema,
-  searchFiltersSchema,
   updateSearchSchema,
   type PublicConfig,
   type PushSubscriptionInput,
   type UserSettings
 } from "@pga/contracts";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { loadConfig, type AppConfig } from "./config";
 import { logger } from "./logger";
 import { MemoryRepository } from "./memory-repository";
+import {
+  clearOwnerSessionCookie,
+  createOwnerSessionToken,
+  hashOwnerSessionToken,
+  OWNER_SESSION_COOKIE,
+  OWNER_SESSION_MAX_AGE_SECONDS,
+  ownerSessionCookie,
+  readCookie,
+  verifyOwnerAccessCode
+} from "./owner-session";
 import { PushService } from "./push-service";
 import type { Repository } from "./repository";
 import { SupabaseRepository } from "./supabase-repository";
@@ -62,31 +70,39 @@ function buildRepository(config: AppConfig): Repository {
   return new SupabaseRepository(config.supabaseUrl, config.supabaseSecretKey);
 }
 
+function validateProductionAccess(config: AppConfig): void {
+  if (config.demoMode) return;
+  if (!z.string().uuid().safeParse(config.ownerId).success) throw new Error("OWNER_ID doit contenir l’identifiant UUID du propriétaire");
+  if (!/^[a-f0-9]{64}$/i.test(config.ownerAccessCodeHash)) throw new Error("OWNER_ACCESS_CODE_HASH doit être un SHA-256 hexadécimal");
+}
+
 export function createApp(dependencies: AppDependencies = {}) {
   const config = dependencies.config ?? loadConfig();
+  validateProductionAccess(config);
   const repository = dependencies.repository ?? buildRepository(config);
   const provider = dependencies.provider ?? createCatalogProvider();
   const push = new PushService(repository, config);
   const worker = new PollingWorker(repository, provider, push, config);
-  const authClient: SupabaseClient | null = !config.demoMode && config.supabaseUrl && config.supabaseSecretKey
-    ? createClient(config.supabaseUrl, config.supabaseSecretKey, { auth: { persistSession: false } })
-    : null;
   const rateLimits = new Map<string, { count: number; resetAt: number }>();
+  const production = process.env.NODE_ENV === "production";
+
+  async function hasOwnerSession(request: Request): Promise<boolean> {
+    if (config.demoMode) return true;
+    const token = readCookie(request, OWNER_SESSION_COOKIE);
+    if (!token) return false;
+    return repository.hasOwnerSession(config.ownerId, hashOwnerSessionToken(token));
+  }
 
   async function ownerId(request: Request): Promise<string> {
     if (config.demoMode) return "demo-owner";
-    const authorization = request.headers.get("authorization");
-    if (!authorization?.startsWith("Bearer ") || !authClient) throw new HttpError(401, "AUTH_REQUIRED", "Authentification requise");
-    const { data, error } = await authClient.auth.getUser(authorization.slice(7));
-    if (error || !data.user) throw new HttpError(401, "INVALID_SESSION", "Session invalide ou expirée");
-    if (data.user.email?.toLocaleLowerCase() !== config.ownerEmail) throw new HttpError(403, "OWNER_ONLY", "Ce compte n’est pas autorisé");
-    return data.user.id;
+    if (!await hasOwnerSession(request)) throw new HttpError(401, "AUTH_REQUIRED", "Code propriétaire requis");
+    return config.ownerId;
   }
 
   function verifyOrigin(request: Request): void {
     if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return;
     const origin = request.headers.get("origin");
-    if (origin && origin !== config.appUrl && origin !== config.serverUrl) throw new HttpError(403, "INVALID_ORIGIN", "Origine de requête refusée");
+    if (!origin || (origin !== config.appUrl && origin !== config.serverUrl)) throw new HttpError(403, "INVALID_ORIGIN", "Origine de requête refusée");
   }
 
   function rateLimit(request: Request, key: string, max: number, windowMs: number): void {
@@ -108,7 +124,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       set.headers["x-content-type-options"] = "nosniff";
       set.headers["referrer-policy"] = "strict-origin-when-cross-origin";
       set.headers["permissions-policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
-      set.headers["content-security-policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.push.apple.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+      set.headers["content-security-policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.push.apple.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
       if (process.env.NODE_ENV === "production") set.headers["strict-transport-security"] = "max-age=31536000; includeSubDomains";
     })
     .onError(({ error, set, code }) => {
@@ -129,11 +145,38 @@ export function createApp(dependencies: AppDependencies = {}) {
     .get("/api/config", (): PublicConfig => ({
       demoMode: config.demoMode,
       appUrl: config.appUrl,
-      supabaseUrl: config.supabaseUrl || null,
-      supabaseAnonKey: config.supabasePublishableKey || null,
       vapidPublicKey: config.vapidPublicKey || null,
       pollIntervalSeconds: config.pollIntervalSeconds
     }))
+    .get("/api/auth/session", async ({ request, set }) => {
+      set.headers["cache-control"] = "no-store";
+      return { authenticated: await hasOwnerSession(request) };
+    })
+    .post("/api/auth/session", async ({ request, body, set }) => {
+      rateLimit(request, "owner-unlock", 5, 15 * 60_000);
+      const code = parse(z.object({ code: z.string().min(12).max(128) }), body).code;
+      if (!config.demoMode && !verifyOwnerAccessCode(code, config.ownerAccessCodeHash)) {
+        throw new HttpError(401, "INVALID_ACCESS_CODE", "Code propriétaire incorrect");
+      }
+      if (!config.demoMode) {
+        const token = createOwnerSessionToken();
+        await repository.createOwnerSession(
+          config.ownerId,
+          hashOwnerSessionToken(token),
+          new Date(Date.now() + OWNER_SESSION_MAX_AGE_SECONDS * 1_000).toISOString()
+        );
+        set.headers["set-cookie"] = ownerSessionCookie(token, production);
+      }
+      set.headers["cache-control"] = "no-store";
+      return { authenticated: true };
+    })
+    .delete("/api/auth/session", async ({ request, set }) => {
+      const token = readCookie(request, OWNER_SESSION_COOKIE);
+      if (!config.demoMode && token) await repository.revokeOwnerSession(config.ownerId, hashOwnerSessionToken(token));
+      set.headers["set-cookie"] = clearOwnerSessionCookie(production);
+      set.headers["cache-control"] = "no-store";
+      return { authenticated: false };
+    })
     .get("/api/filter-definitions", async ({ request }) => {
       await ownerId(request);
       return provider.getFilterDefinitions("FR");

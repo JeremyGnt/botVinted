@@ -21,4 +21,5 @@ const { error: profileError } = await supabase.from("profiles").upsert({ id: use
 if (profileError) throw profileError;
 const { error: settingsError } = await supabase.from("user_settings").upsert({ owner_id: user.id });
 if (settingsError) throw settingsError;
-console.log(`Propriétaire prêt : ${email} (${user.id})`);
+console.log(`Propriétaire prêt : ${email}`);
+console.log(`OWNER_ID=${user.id}`);

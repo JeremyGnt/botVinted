@@ -12,13 +12,12 @@ function BrandMark({ compact = false }: { compact?: boolean }) {
 }
 
 function Login() {
-  const { pendingEmail, loading, error, sendOtp, verifyOtp } = useAuthStore();
-  const [email, setEmail] = useState("");
-  const [token, setToken] = useState("");
+  const { loading, error, unlock } = useAuthStore();
+  const [code, setCode] = useState("");
+  const [visible, setVisible] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (pendingEmail) void verifyOtp(token);
-    else void sendOtp(email);
+    void unlock(code);
   };
   return (
     <main className="auth-screen">
@@ -26,30 +25,50 @@ function Login() {
         <BrandMark />
         <div className="auth-copy">
           <p className="eyebrow">Accès propriétaire</p>
-          <h1>{pendingEmail ? "Consultez votre email" : "Votre veille, rien qu’à vous."}</h1>
-          <p>{pendingEmail ? `Utilisez le lien sécurisé reçu à ${pendingEmail}, ou saisissez le code si l’email en contient un.` : "Recevez un lien sécurisé ou un code par email pour ouvrir votre espace."}</p>
+          <h1>Bienvenue dans votre Guardian.</h1>
+          <p>Saisissez votre code une seule fois. Cet iPhone restera connecté pendant six mois, sans email ni mot de passe.</p>
         </div>
         <form onSubmit={submit}>
-          {pendingEmail ? (
-            <label>Code email<input inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={token} onChange={(event) => setToken(event.target.value.replace(/\D/g, ""))} placeholder="••••••" required autoFocus /></label>
-          ) : (
-            <label>Adresse propriétaire<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="vous@example.com" required autoFocus /></label>
-          )}
+          <label>Code Guardian
+            <div className="access-code-field">
+              <input
+                type={visible ? "text" : "password"}
+                autoComplete="current-password"
+                autoCapitalize="characters"
+                spellCheck={false}
+                minLength={12}
+                maxLength={128}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                placeholder="PGA-••••-••••-••••"
+                required
+                autoFocus
+              />
+              <button type="button" onClick={() => setVisible((current) => !current)} aria-label={visible ? "Masquer le code" : "Afficher le code"}>{visible ? "Masquer" : "Afficher"}</button>
+            </div>
+          </label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button full" disabled={loading}>{loading ? "Vérification…" : pendingEmail ? "Valider le code" : "Recevoir mon accès"}</button>
+          <button className="primary-button full" disabled={loading}>{loading ? "Ouverture…" : "Ouvrir Guardian"}</button>
         </form>
-        <p className="privacy-note">Aucun mot de passe stocké. Votre session reste dans cette PWA.</p>
+        <p className="privacy-note">Le code n’est jamais stocké dans la PWA. La session est protégée par un cookie sécurisé et inaccessible au JavaScript.</p>
       </section>
     </main>
   );
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { initialized, config, accessToken, error, initialize } = useAuthStore();
-  useEffect(() => { void getPublicConfig().then(initialize); }, [initialize]);
+  const { initialized, authenticated, initialize } = useAuthStore();
+  useEffect(() => {
+    let active = true;
+    void getPublicConfig()
+      .then((config) => active ? initialize(config) : undefined)
+      .catch(() => {
+        if (active) useAuthStore.setState({ initialized: true, authenticated: false, error: "Guardian démarre encore. Touchez Ouvrir Guardian pour réessayer." });
+      });
+    return () => { active = false; };
+  }, [initialize]);
   if (!initialized) return <main className="splash-loader"><BrandMark /><span className="loader" /></main>;
-  if (error && !config?.demoMode) return <Login />;
-  if (!config?.demoMode && !accessToken) return <Login />;
+  if (!authenticated) return <Login />;
   return children;
 }
 

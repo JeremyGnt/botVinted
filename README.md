@@ -12,7 +12,7 @@ Le dépôt inclut une démonstration complète et déterministe. Il ne contient 
 - Backend Bun/Elysia servant l’API, le build statique et un worker permanent.
 - Baseline silencieuse, déduplication, dates de publication, leases PostgreSQL, backoff, outbox et notifications groupées.
 - Web Push standard VAPID avec payload déclaratif et repli Service Worker.
-- Supabase Auth par lien sécurisé ou OTP email, PostgreSQL, RLS, Realtime et migration complète.
+- Accès propriétaire sans email : code fort demandé une seule fois, session opaque révocable et cookie `HttpOnly` valable six mois, limitation de débit, PostgreSQL Supabase et RLS.
 - Provider mock avec annonces progressives, rafales, doublons, retard et panne facultative.
 - Tests Vitest/Playwright, Dockerfile, Railway et GitHub Actions.
 
@@ -47,9 +47,9 @@ bun run check
 
 1. Le dépôt est lié au projet Supabase `botVinted` (`eu-central-1`) via `supabase/config.toml`.
 2. Les migrations versionnées de `supabase/migrations` sont déjà appliquées au projet distant. Pour un autre projet, utilisez `supabase db push`.
-3. Dans Authentication, désactivez les inscriptions publiques. Le client utilise déjà `shouldCreateUser: false`.
-4. Le client accepte le Magic Link par défaut et les codes OTP. Pour afficher `{{ .Token }}` dans un projet récent, configurez un SMTP personnalisé ou un plan autorisant la personnalisation des modèles email.
-5. Configurez un SMTP personnalisé pour un envoi OTP fiable en production.
+3. Créez le profil propriétaire une seule fois avec `OWNER_EMAIL`, puis recopiez l’UUID affiché dans `OWNER_ID`. L’adresse n’est ensuite plus utilisée pour se connecter.
+4. Générez un code Guardian avec `bun run access:generate`. Conservez uniquement le code lisible dans votre gestionnaire de mots de passe et placez son hash dans `.env`.
+5. L’authentification email Supabase peut rester désactivée : le navigateur ne dialogue plus directement avec Supabase.
 6. Renseignez `.env` :
 
 ```dotenv
@@ -57,8 +57,9 @@ DEMO_MODE=false
 APP_URL=https://guardian.example.com
 SERVER_URL=https://guardian.example.com
 OWNER_EMAIL=vous@example.com
+OWNER_ID=uuid-affiché-par-owner-create
+OWNER_ACCESS_CODE_HASH=sha256-généré-par-access-generate
 SUPABASE_URL=https://votre-projet.supabase.co
-SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 SUPABASE_SECRET_KEY=sb_secret_...
 CATALOG_PROVIDER=mock
 POLL_INTERVAL_SECONDS=60
@@ -68,9 +69,10 @@ Créez ensuite le propriétaire :
 
 ```powershell
 bun run owner:create
+bun run access:generate
 ```
 
-La clé secrète ne doit jamais être exposée dans le navigateur. Seules l’URL Supabase et la clé publiable sont renvoyées par `/api/config`. Une ancienne clé `SUPABASE_SERVICE_ROLE_KEY` reste acceptée uniquement pour faciliter une migration depuis les projets legacy.
+La clé Supabase secrète ne doit jamais être exposée dans le navigateur. `/api/config` ne renvoie ni URL Supabase, ni clé API. Toutes les opérations de données passent par l’API Elysia après vérification du cookie propriétaire. Une ancienne clé `SUPABASE_SERVICE_ROLE_KEY` reste acceptée uniquement pour faciliter une migration depuis les projets legacy.
 
 ## Web Push sur iPhone
 
@@ -93,7 +95,7 @@ Sur l’iPhone 17 :
 1. Ouvrez le domaine HTTPS dans Safari.
 2. Touchez Partager, puis **Sur l’écran d’accueil** et laissez **Ouvrir comme app web** activé.
 3. Ouvrez PGA Guardian depuis son icône.
-4. Connectez-vous avec le lien sécurisé reçu par email, ou avec le code si votre modèle email en fournit un.
+4. Saisissez le code Guardian lors de la première ouverture. Le cookie sécurisé conserve ensuite cet iPhone connecté pendant six mois.
 5. Ouvrez Réglages, puis touchez **Activer** dans Web Push iPhone.
 6. Envoyez une notification de test et verrouillez l’iPhone.
 
@@ -130,7 +132,7 @@ Le dépôt local est déjà lié dans la CLI au projet Railway `pga-guardian`, s
 5. Conservez une seule réplique initialement. Les leases PostgreSQL rendent néanmoins les collectes sûres si plusieurs workers sont lancés.
 6. Vérifiez `/health/live`, `/health/ready`, puis le tableau de santé dans la PWA.
 
-Après avoir placé `SUPABASE_SECRET_KEY` dans le `.env` local, une seule commande injecte les secrets, force `DEMO_MODE=false` et déploie sans les afficher :
+Après avoir placé `OWNER_ID`, `OWNER_ACCESS_CODE_HASH` et `SUPABASE_SECRET_KEY` dans le `.env` local, une seule commande injecte les secrets, force `DEMO_MODE=false` et déploie sans les afficher :
 
 ```powershell
 bun run owner:create
@@ -143,13 +145,16 @@ Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP,
 
 ## Données et sécurité
 
-- Toutes les tables personnelles sont protégées par RLS avec `auth.uid()`.
+- Toutes les tables personnelles restent protégées par RLS. L’application y accède uniquement depuis le serveur avec une clé secrète confinée à Railway et un `owner_id` fixe.
+- Le code propriétaire n’est stocké côté serveur que sous forme de SHA-256. La comparaison est constante et les tentatives sont limitées.
+- Chaque connexion crée un jeton aléatoire opaque dont seul le hash est conservé dans Supabase. Le verrouillage révoque réellement la session et empêche la réutilisation de l’ancien cookie.
+- Le cookie de session est `HttpOnly`, `SameSite=Strict`, `Secure` en production et n’est donc ni lisible ni modifiable par le JavaScript de la PWA.
 - Les fonctions de claim ne sont exécutables que par `service_role`.
 - Les abonnements push expirés sont supprimés après une réponse 404/410.
 - Les logs sont structurés et n’incluent ni JWT, ni clés push, ni description complète d’annonce.
 - Le feed conserve 90 jours côté serveur. Les 500 annonces les plus récentes peuvent rester consultables hors ligne.
 - Seuls les médias explicitement autorisés peuvent être copiés dans un stockage durable ; le mock utilise des illustrations locales originales.
-- La déconnexion efface la session, IndexedDB et les caches de la PWA.
+- Le verrouillage efface la session, IndexedDB et les caches privés de la PWA.
 
 ## Structure
 
@@ -166,6 +171,6 @@ e2e/                      Parcours Playwright
 
 ## Validation sur appareil réel
 
-Avant un usage quotidien, vérifiez sur un vrai iPhone 17/iOS 26 : splash clair/sombre, plein écran, Dynamic Island et safe areas, installation, OTP, permission push, réception écran verrouillé, clic profond, mode Concentration, 4G dégradée, consultation hors ligne, retour réseau et mise à jour de la PWA.
+Avant un usage quotidien, vérifiez sur un vrai iPhone 17/iOS 26 : splash clair/sombre, plein écran, Dynamic Island et safe areas, installation, code Guardian, persistance de session, permission push, réception écran verrouillé, clic profond, mode Concentration, 4G dégradée, consultation hors ligne, retour réseau et mise à jour de la PWA.
 
 Le Web Push nécessite iOS 16.4 minimum et une installation sur l’écran d’accueil. Il n’exige pas de compte Apple Developer.

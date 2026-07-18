@@ -38,6 +38,7 @@ export class MemoryRepository implements Repository {
   private subscriptions = new Map<string, PushSubscriptionRecord>();
   private outbox = new Map<string, OutboxJob>();
   private pollRecords: PollRecord[] = [];
+  private ownerSessions = new Map<string, { ownerId: string; expiresAt: string; revoked: boolean }>();
 
   constructor(seed = true) {
     if (seed) {
@@ -52,6 +53,20 @@ export class MemoryRepository implements Repository {
       };
       this.searches.set(seeded.id, seeded);
     }
+  }
+
+  async createOwnerSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void> {
+    this.ownerSessions.set(tokenHash, { ownerId, expiresAt, revoked: false });
+  }
+
+  async hasOwnerSession(ownerId: string, tokenHash: string): Promise<boolean> {
+    const session = this.ownerSessions.get(tokenHash);
+    return Boolean(session?.ownerId === ownerId && !session.revoked && session.expiresAt > new Date().toISOString());
+  }
+
+  async revokeOwnerSession(ownerId: string, tokenHash: string): Promise<void> {
+    const session = this.ownerSessions.get(tokenHash);
+    if (session?.ownerId === ownerId) session.revoked = true;
   }
 
   async listSearches(ownerId: string): Promise<SavedSearch[]> {
@@ -241,5 +256,8 @@ export class MemoryRepository implements Repository {
     const expired = [...this.items.values()].filter((item) => new Date(item.firstSeenAt).getTime() < cutoff).map((item) => item.id);
     expired.forEach((id) => this.items.delete(id));
     this.matches = this.matches.filter((match) => !expired.includes(match.itemId));
+    for (const [tokenHash, session] of this.ownerSessions) {
+      if (session.revoked || session.expiresAt <= new Date().toISOString()) this.ownerSessions.delete(tokenHash);
+    }
   }
 }
