@@ -26,8 +26,8 @@ function Login() {
         <BrandMark />
         <div className="auth-copy">
           <p className="eyebrow">Accès propriétaire</p>
-          <h1>{pendingEmail ? "Saisissez le code" : "Votre veille, rien qu’à vous."}</h1>
-          <p>{pendingEmail ? `Un code à six chiffres a été envoyé à ${pendingEmail}.` : "Recevez un code par email pour ouvrir votre espace sécurisé."}</p>
+          <h1>{pendingEmail ? "Consultez votre email" : "Votre veille, rien qu’à vous."}</h1>
+          <p>{pendingEmail ? `Utilisez le lien sécurisé reçu à ${pendingEmail}, ou saisissez le code si l’email en contient un.` : "Recevez un lien sécurisé ou un code par email pour ouvrir votre espace."}</p>
         </div>
         <form onSubmit={submit}>
           {pendingEmail ? (
@@ -36,7 +36,7 @@ function Login() {
             <label>Adresse propriétaire<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="vous@example.com" required autoFocus /></label>
           )}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button full" disabled={loading}>{loading ? "Vérification…" : pendingEmail ? "Ouvrir Guardian" : "Recevoir mon code"}</button>
+          <button className="primary-button full" disabled={loading}>{loading ? "Vérification…" : pendingEmail ? "Valider le code" : "Recevoir mon accès"}</button>
         </form>
         <p className="privacy-note">Aucun mot de passe stocké. Votre session reste dans cette PWA.</p>
       </section>

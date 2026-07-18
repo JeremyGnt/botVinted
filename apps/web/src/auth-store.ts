@@ -36,7 +36,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
     const client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "pga-owner-session" }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "pga-owner-session" }
     });
     const { data } = await client.auth.getSession();
     client.auth.onAuthStateChange((_event, session) => set({ accessToken: session?.access_token ?? null }));
@@ -47,7 +47,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const client = get().client;
     if (!client) return;
     set({ loading: true, error: null });
-    const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+    const appUrl = get().config?.appUrl ?? window.location.origin;
+    const { error } = await client.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false, emailRedirectTo: `${appUrl}/?auth=callback` }
+    });
     if (error) set({ loading: false, error: error.message });
     else set({ loading: false, pendingEmail: email });
   },
