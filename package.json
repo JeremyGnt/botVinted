@@ -19,9 +19,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "assets": "tsx scripts/generate-assets.ts",
-    "vapid:generate": "tsx scripts/generate-vapid.ts",
-    "owner:create": "tsx scripts/create-owner.ts",
+    "assets": "bun scripts/generate-assets.ts",
+    "vapid:generate": "bun scripts/generate-vapid.ts",
+    "owner:create": "bun scripts/create-owner.ts",
     "deploy:railway": "powershell -ExecutionPolicy Bypass -File scripts/deploy-railway.ps1",
     "check": "bun run typecheck && bun run test && bun run build"
   },
