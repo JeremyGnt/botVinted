@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { authenticate } from "./authenticate";
 
 test("affiche le radar et permet de créer une recherche", async ({ page }, testInfo) => {
   const searchName = `Mérinos sous 40 € · ${testInfo.project.name}`;
-  await page.goto("/");
+  await authenticate(page);
   await expect(page.getByRole("heading", { name: "Nouvelles pépites" })).toBeVisible();
   await page.getByRole("button", { name: "Recherches" }).click();
   await expect(page.getByRole("heading", { name: "Mes recherches" })).toBeVisible();

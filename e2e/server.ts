@@ -1,0 +1,40 @@
+import type { CatalogProvider } from "@pga/catalog-provider";
+import type { SavedSearch } from "@pga/contracts";
+import { createApp } from "../apps/server/src/app";
+import { loadConfig } from "../apps/server/src/config";
+import { MemoryRepository } from "../apps/server/src/memory-repository";
+import { hashOwnerAccessCode } from "../apps/server/src/owner-session";
+
+class E2eCatalogProvider implements CatalogProvider {
+  readonly name = "e2e-fixture";
+  async healthCheck() { return { ok: true, name: this.name, latencyMs: 1 }; }
+  async getFilterDefinitions() { return []; }
+  async baseline(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
+  async search(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
+}
+
+const base = loadConfig();
+const config = {
+  ...base,
+  port: Number(process.env.PORT ?? 3100),
+  appUrl: process.env.APP_URL ?? "http://127.0.0.1:5174",
+  serverUrl: process.env.SERVER_URL ?? "http://127.0.0.1:3100",
+  ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
+  ownerAccessCodeHash: hashOwnerAccessCode("PGA-E2E0-TEST-ONLY")
+};
+const { app, worker } = createApp({
+  config,
+  repository: new MemoryRepository(config.ownerId),
+  provider: new E2eCatalogProvider()
+});
+
+app.listen({ port: config.port, hostname: "127.0.0.1" });
+
+async function shutdown() {
+  worker.stop();
+  await app.stop();
+  process.exit(0);
+}
+
+process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => void shutdown());

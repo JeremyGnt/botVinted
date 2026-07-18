@@ -743,17 +743,6 @@ img { display: block; max-width: 100%; }
 .full { width: 100%; }
 .form-error { margin: 0; padding: 0.7rem 0.8rem; border-radius: 0.8rem; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); font-size: 0.75rem; line-height: 1.4; }
 
-.demo-banner {
-  display: grid;
-  gap: 0.2rem;
-  margin-bottom: 1.15rem;
-  padding: 0.9rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--warning) 28%, transparent);
-  border-radius: 1rem;
-  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
-}
-.demo-banner strong { color: var(--warning); font-size: 0.8125rem; }
-.demo-banner span { color: var(--secondary); font-size: 0.6875rem; line-height: 1.4; }
 .settings-section { margin-bottom: 1.65rem; }
 .settings-section > h2 {
   margin: 0 0 0.65rem 0.3rem;

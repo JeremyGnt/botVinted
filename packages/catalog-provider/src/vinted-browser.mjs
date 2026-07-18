@@ -3,6 +3,9 @@ import { chromium } from "playwright-extra";
 import StealthPlugin from "puppeteer-extra-plugin-stealth";
 
 const VINTED_ORIGIN = "https://www.vinted.fr";
+const ALLOWED_CATALOG_PATHS = new Set([
+  "/catalog", "/catalog/1904-women", "/catalog/5-men", "/catalog/1193-kids", "/catalog/1918-home"
+]);
 chromium.use(StealthPlugin());
 
 let browserPromise;
@@ -38,11 +41,11 @@ async function context() {
 
 async function collect(payload) {
   const url = new URL(payload.url);
-  if (url.origin !== VINTED_ORIGIN || url.pathname !== "/catalog") {
+  if (url.origin !== VINTED_ORIGIN || !ALLOWED_CATALOG_PATHS.has(url.pathname)) {
     throw new Error("Navigation refusée hors du catalogue Vinted autorisé");
   }
   const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
-  const maxItems = Math.min(100, Math.max(1, Number(payload.maxItems) || 40));
+  const maxItems = Math.min(100, Math.max(1, Number(payload.maxItems) || 100));
   const page = await (await context()).newPage();
   try {
     await page.route("**/*", async (route) => {

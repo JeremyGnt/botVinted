@@ -2,7 +2,7 @@
 
 PGA Guardian est une PWA personnelle iOS-first qui centralise des recherches d’annonces, détecte les nouveaux résultats côté serveur et envoie des notifications Web Push même lorsque l’iPhone est verrouillé.
 
-Le dépôt inclut une démonstration complète et déterministe. Un provider Vinted Playwright Stealth est également disponible, mais reste désactivé par défaut et exige une confirmation explicite d’autorisation avant son démarrage.
+Le catalogue est collecté par le provider Vinted Playwright Stealth autorisé. Aucun provider simulé n’est disponible au runtime.
 
 ## Ce qui est livré
 
@@ -13,7 +13,7 @@ Le dépôt inclut une démonstration complète et déterministe. Un provider Vin
 - Baseline silencieuse, déduplication, dates de publication, leases PostgreSQL, backoff, outbox et notifications groupées.
 - Web Push standard VAPID avec payload déclaratif et repli Service Worker.
 - Accès propriétaire sans email : code fort demandé une seule fois, session opaque révocable et cookie `HttpOnly` valable six mois, limitation de débit, PostgreSQL Supabase et RLS.
-- Provider mock avec annonces progressives, plus un provider Vinted Playwright Stealth optionnel, limité globalement à une navigation toutes les 20 secondes.
+- Provider Vinted Playwright Stealth limité globalement à une navigation toutes les 20 secondes.
 - Tests Vitest/Playwright, Dockerfile, Railway et GitHub Actions.
 
 ## Démarrage en cinq minutes
@@ -32,7 +32,7 @@ bun install
 bun run dev
 ```
 
-Ouvrez `http://localhost:5173`. Le mode démo est activé par défaut, ne demande pas de compte et crée un premier radar. Le worker révèle de nouvelles annonces toutes les 20 secondes afin de rendre la chaîne observable rapidement.
+Renseignez d’abord les secrets Supabase, le code propriétaire et la confirmation d’autorisation Vinted dans `.env`, puis ouvrez `http://localhost:5173`.
 
 Commandes utiles :
 
@@ -53,7 +53,6 @@ bun run check
 6. Renseignez `.env` :
 
 ```dotenv
-DEMO_MODE=false
 APP_URL=https://guardian.example.com
 SERVER_URL=https://guardian.example.com
 OWNER_EMAIL=vous@example.com
@@ -61,8 +60,12 @@ OWNER_ID=uuid-affiché-par-owner-create
 OWNER_ACCESS_CODE_HASH=sha256-généré-par-access-generate
 SUPABASE_URL=https://votre-projet.supabase.co
 SUPABASE_SECRET_KEY=sb_secret_...
-CATALOG_PROVIDER=mock
-POLL_INTERVAL_SECONDS=60
+CATALOG_PROVIDER=vinted-playwright
+VINTED_AUTHORIZATION_CONFIRMED=true
+VINTED_HEADLESS=true
+VINTED_MIN_INTERVAL_SECONDS=20
+PROVIDER_TIMEOUT_SECONDS=60
+POLL_INTERVAL_SECONDS=20
 ```
 
 Créez ensuite le propriétaire :
@@ -132,14 +135,14 @@ VINTED_AUTHORIZATION_CONFIRMED=true
 VINTED_HEADLESS=true
 VINTED_MIN_INTERVAL_SECONDS=20
 VINTED_NAVIGATION_TIMEOUT_SECONDS=25
-VINTED_MAX_ITEMS=40
+VINTED_MAX_ITEMS=100
 PROVIDER_TIMEOUT_SECONDS=60
-POLL_INTERVAL_SECONDS=60
+POLL_INTERVAL_SECONDS=20
 ```
 
 Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Le texte, l’ordre et les bornes de prix sont envoyés au catalogue ; les autres filtres sont appliqués localement sur les champs réellement présents dans les cartes.
 
-La cadence de 60 secondes est un objectif conditionné par les limites contractuelles du fournisseur. Le worker mesure la durée de collecte et la latence p50/p95, applique un timeout configurable et un backoff jusqu’à 15 minutes.
+La cadence de 20 secondes suit la limite autorisée. Le worker mesure la durée de collecte et la latence p50/p95, applique un timeout configurable et un backoff jusqu’à 15 minutes.
 
 ## Déploiement Railway
 
@@ -152,7 +155,7 @@ Le dépôt local est déjà lié dans la CLI au projet Railway `pga-guardian`, s
 5. Conservez une seule réplique initialement. Les leases PostgreSQL rendent néanmoins les collectes sûres si plusieurs workers sont lancés.
 6. Vérifiez `/health/live`, `/health/ready`, puis le tableau de santé dans la PWA.
 
-Après avoir placé `OWNER_ID`, `OWNER_ACCESS_CODE_HASH` et `SUPABASE_SECRET_KEY` dans le `.env` local, une seule commande injecte les secrets, force `DEMO_MODE=false` et déploie sans les afficher :
+Après avoir placé `OWNER_ID`, `OWNER_ACCESS_CODE_HASH` et `SUPABASE_SECRET_KEY` dans le `.env` local, une seule commande injecte les secrets et déploie sans les afficher :
 
 ```powershell
 bun run owner:create
@@ -173,7 +176,7 @@ Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP,
 - Les abonnements push expirés sont supprimés après une réponse 404/410.
 - Les logs sont structurés et n’incluent ni JWT, ni clés push, ni description complète d’annonce.
 - Le feed conserve 90 jours côté serveur. Les 500 annonces les plus récentes peuvent rester consultables hors ligne.
-- Seuls les médias explicitement autorisés peuvent être copiés dans un stockage durable ; le mock utilise des illustrations locales originales.
+- Les médias Vinted ne sont jamais copiés dans un stockage durable par le provider.
 - Le verrouillage efface la session, IndexedDB et les caches privés de la PWA.
 
 ## Structure
@@ -182,7 +185,7 @@ Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP,
 apps/web/                 PWA React, manifest, service worker et interface iPhone
 apps/server/              API Elysia, repositories, worker et Web Push
 packages/contracts/       Types et validations partagés
-packages/catalog-provider/Contrat provider, matching et provider mock
+packages/catalog-provider/Contrat provider, matching et provider Vinted
 supabase/migrations/      Schéma, index, RLS, Realtime et fonctions de claim
 assets/                   Source vectorielle originale de l’icône
 scripts/                  Assets Apple, VAPID et création du propriétaire

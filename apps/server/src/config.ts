@@ -10,7 +10,6 @@ export interface AppConfig {
   port: number;
   appUrl: string;
   serverUrl: string;
-  demoMode: boolean;
   ownerId: string;
   ownerAccessCodeHash: string;
   supabaseUrl: string;
@@ -29,16 +28,11 @@ function integer(name: string, fallback: number): number {
 }
 
 export function loadConfig(): AppConfig {
-  const demoMode = process.env.DEMO_MODE !== "false";
-  const liveCatalog = (process.env.CATALOG_PROVIDER ?? "mock").toLocaleLowerCase() !== "mock";
-  const pollIntervalSeconds = demoMode
-    ? integer("MOCK_POLL_INTERVAL_SECONDS", 20)
-    : integer("POLL_INTERVAL_SECONDS", 60);
+  const pollIntervalSeconds = integer("POLL_INTERVAL_SECONDS", 60);
   return {
     port: integer("PORT", 3000),
     appUrl: (process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, ""),
     serverUrl: (process.env.SERVER_URL ?? "http://localhost:3000").replace(/\/$/, ""),
-    demoMode,
     ownerId: process.env.OWNER_ID ?? "",
     ownerAccessCodeHash: process.env.OWNER_ACCESS_CODE_HASH ?? "",
     supabaseUrl: process.env.SUPABASE_URL ?? "",
@@ -47,7 +41,7 @@ export function loadConfig(): AppConfig {
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? "",
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? "",
     pollIntervalSeconds,
-    providerTimeoutSeconds: integer("PROVIDER_TIMEOUT_SECONDS", liveCatalog ? 60 : 15),
+    providerTimeoutSeconds: integer("PROVIDER_TIMEOUT_SECONDS", 60),
     schedulerTickSeconds: Math.min(10, Math.max(2, Math.floor(pollIntervalSeconds / 3)))
   };
 }

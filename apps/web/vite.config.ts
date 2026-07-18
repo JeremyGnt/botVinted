@@ -13,7 +13,7 @@ export default defineConfig({
       filename: "sw.ts",
       registerType: "prompt",
       injectRegister: false,
-      includeAssets: ["icons/*.png", "splash/*.png", "mock/*.svg"],
+      includeAssets: ["icons/*.png", "splash/*.png"],
       manifest: {
         id: "/",
         name: "PGA Guardian",

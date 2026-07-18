@@ -6,7 +6,6 @@ const webUrl = `http://127.0.0.1:${webPort}`;
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const e2eEnv = {
   ...process.env,
-  DEMO_MODE: "true",
   PORT: String(apiPort),
   APP_URL: webUrl,
   SERVER_URL: apiUrl,
@@ -22,7 +21,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "npx --yes bun apps/server/src/index.ts",
+      command: "npx --yes bun e2e/server.ts",
       url: `${apiUrl}/health/live`,
       env: e2eEnv,
       reuseExistingServer: false,

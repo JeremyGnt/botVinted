@@ -1,32 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { MockCatalogProvider } from "@pga/catalog-provider";
+import type { CatalogProvider } from "@pga/catalog-provider";
+import type { SavedSearch } from "@pga/contracts";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { MemoryRepository } from "./memory-repository";
 import { hashOwnerAccessCode } from "./owner-session";
 
+class TestCatalogProvider implements CatalogProvider {
+  readonly name = "test";
+  async healthCheck() { return { ok: true, name: this.name, latencyMs: 1 }; }
+  async getFilterDefinitions() { return []; }
+  async baseline(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
+  async search(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
+}
+
 function testApp() {
-  const config = { ...loadConfig(), demoMode: true, appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000" };
-  return createApp({ config, repository: new MemoryRepository(false), provider: new MockCatalogProvider(), startWorker: false });
+  const config = {
+    ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
+    ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
+    ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+  };
+  return createApp({ config, repository: new MemoryRepository(), provider: new TestCatalogProvider(), startWorker: false });
 }
 
 function protectedTestApp() {
   const config = {
     ...loadConfig(),
-    demoMode: false,
     appUrl: "https://guardian.example.test",
     serverUrl: "https://guardian.example.test",
     ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
     ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
   };
-  return createApp({ config, repository: new MemoryRepository(false), provider: new MockCatalogProvider(), startWorker: false });
+  return createApp({ config, repository: new MemoryRepository(), provider: new TestCatalogProvider(), startWorker: false });
 }
 
 describe("API PGA", () => {
   it("crée une recherche validée", async () => {
     const { app } = testApp();
-    const response = await app.handle(new Request("http://localhost/api/searches", {
+    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
       method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
+      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
+    }));
+    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const response = await app.handle(new Request("http://localhost/api/searches", {
+      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", cookie },
       body: JSON.stringify({ name: "Mérinos", query: "pull", includeTerms: [], excludeTerms: [], includeMode: "all", market: "FR", enabled: true, color: "#54D6B7", filters: { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} } })
     }));
     expect(response.status).toBe(201);

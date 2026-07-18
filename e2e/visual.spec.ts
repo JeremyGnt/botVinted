@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { authenticate } from "./authenticate";
 
 test("conserve le rendu des écrans principaux", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await authenticate(page);
   await expect(page.getByRole("heading", { name: "Nouvelles pépites" })).toBeVisible();
   await expect(page).toHaveScreenshot("feed.png", { animations: "disabled", maxDiffPixelRatio: 0.01 });
 

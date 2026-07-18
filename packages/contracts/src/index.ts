@@ -148,7 +148,6 @@ export interface PushSubscriptionInput {
 }
 
 export interface PublicConfig {
-  demoMode: boolean;
   appUrl: string;
   vapidPublicKey: string | null;
   pollIntervalSeconds: number;

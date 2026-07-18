@@ -22,8 +22,7 @@ const filterDefinitions: FilterDefinition[] = [
   {
     key: "category", label: "Catégorie", type: "single", options: [
       { value: "women", label: "Femme" }, { value: "men", label: "Homme" },
-      { value: "kids", label: "Enfant" }, { value: "home", label: "Maison" },
-      { value: "electronics", label: "Électronique" }, { value: "collectibles", label: "Loisirs & collections" }
+      { value: "kids", label: "Enfant" }, { value: "home", label: "Maison" }
     ]
   },
   {
@@ -42,37 +41,19 @@ const filterDefinitions: FilterDefinition[] = [
     ]
   },
   {
-    key: "colors", label: "Couleurs", type: "multi", options: ["Noir", "Blanc", "Bleu", "Vert", "Beige", "Gris", "Rouge"]
-      .map((value) => ({ value, label: value }))
+    key: "minPrice", label: "Prix min.", type: "number", unit: "€"
   },
-  {
-    key: "materials", label: "Matières", type: "multi", options: ["Coton", "Laine", "Lin", "Cuir", "Polyester", "Nylon"]
-      .map((value) => ({ value, label: value }))
-  },
-  { key: "pattern", label: "Motif", type: "text" },
-  { key: "minPrice", label: "Prix min.", type: "number", unit: "€" },
   { key: "maxPrice", label: "Prix max.", type: "number", unit: "€" },
-  {
-    key: "sellerCountry", label: "Pays vendeur", type: "single", options: [
-      { value: "FR", label: "France" }, { value: "BE", label: "Belgique" },
-      { value: "ES", label: "Espagne" }, { value: "IT", label: "Italie" }, { value: "NL", label: "Pays-Bas" }
-    ]
-  }
 ];
 
-const templates = [
-  { id: "base-1", title: "Veste technique bleu nuit", brand: "Patagonia", size: "M", price: 72, color: "Bleu", image: "jacket" },
-  { id: "base-2", title: "Sneakers rétro impeccables", brand: "New Balance", size: "42", price: 54, color: "Gris", image: "sneakers" },
-  { id: "base-3", title: "Surchemise workwear", brand: "Carhartt", size: "L", price: 46, color: "Beige", image: "shirt" },
-  { id: "new-1", title: "Polaire ultra légère", brand: "Arc'teryx", size: "M", price: 88, color: "Noir", image: "fleece" },
-  { id: "new-2", title: "XT-6 trail édition sable", brand: "Salomon", size: "42", price: 95, color: "Beige", image: "trail" },
-  { id: "new-3", title: "Pull laine mérinos", brand: "Uniqlo", size: "M", price: 24, color: "Vert", image: "sweater" },
-  { id: "new-4", title: "Veste Harrington vintage", brand: "Lacoste", size: "L", price: 64, color: "Bleu", image: "harrington" },
-  { id: "late-1", title: "501 denim brut", brand: "Levi's", size: "40", price: 38, color: "Bleu", image: "denim" }
-] as const;
-
 export function normalizeSearchText(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr-FR").trim();
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("fr-FR")
+    .replace(/['’\-]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 
 export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boolean {
@@ -85,8 +66,11 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
     : inclusions.some((term) => haystack.includes(term)));
   if (!includeOk || search.excludeTerms.map(normalizeSearchText).some((term) => haystack.includes(term))) return false;
   const { brands, sizes, colors, conditions, minPrice, maxPrice, sellerCountry } = search.filters;
-  if (brands.length && (!item.brand || !brands.includes(item.brand))) return false;
-  if (sizes.length && (!item.size || !sizes.includes(item.size))) return false;
+  if (brands.length && (!item.brand || !brands.map(normalizeSearchText).includes(normalizeSearchText(item.brand)))) return false;
+  if (sizes.length) {
+    const itemSizes = (item.size ?? "").split(/\s*\/\s*|\s*,\s*/).map(normalizeSearchText).filter(Boolean);
+    if (!sizes.map(normalizeSearchText).some((size) => itemSizes.includes(size))) return false;
+  }
   if (colors.length && (!item.color || !colors.includes(item.color))) return false;
   if (conditions.length && (!item.condition || !conditions.includes(item.condition))) return false;
   if (sellerCountry && item.sellerCountry !== sellerCountry) return false;
@@ -95,77 +79,14 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
   return true;
 }
 
-export class MockCatalogProvider implements CatalogProvider {
-  readonly name = "mock";
-  private pollCounts = new Map<string, number>();
-  private readonly failSometimes: boolean;
-  private readonly now: () => Date;
-
-  constructor(options: { failSometimes?: boolean; now?: () => Date } = {}) {
-    this.failSometimes = options.failSometimes ?? false;
-    this.now = options.now ?? (() => new Date());
-  }
-
-  async healthCheck(): Promise<ProviderHealth> {
-    const started = performance.now();
-    return { ok: true, name: this.name, latencyMs: Math.max(1, Math.round(performance.now() - started)) };
-  }
-
-  async getFilterDefinitions(): Promise<FilterDefinition[]> {
-    return filterDefinitions;
-  }
-
-  private makeItem(template: typeof templates[number], publishedAt: Date): CatalogItem {
-    return {
-      provider: this.name,
-      externalId: template.id,
-      market: "FR",
-      title: template.title,
-      description: `${template.title} ${template.brand}, soigneusement vérifié par le provider de démonstration.`,
-      price: template.price,
-      currency: "EUR",
-      url: "https://www.vinted.fr/",
-      images: [
-        { url: `/mock/${template.image}.svg`, alt: template.title, width: 900, height: 1100 },
-        { url: `/mock/${template.image}-detail.svg`, alt: `${template.title}, détail`, width: 900, height: 1100 }
-      ],
-      brand: template.brand,
-      size: template.size,
-      condition: template.id.startsWith("new") ? "very_good" : "good",
-      color: template.color,
-      sellerName: `guardian_${template.id.replace(/\W/g, "")}`,
-      sellerCountry: "FR",
-      publishedAt: publishedAt.toISOString(),
-      mediaCacheAllowed: true,
-      metadata: { demo: true }
-    };
-  }
-
-  async baseline(search: SavedSearch): Promise<ProviderSearchResult> {
-    const now = this.now().getTime();
-    const items = templates.slice(0, 3).map((item, index) => this.makeItem(item, new Date(now - (index + 2) * 60_000)))
-      .filter((item) => itemMatchesSearch(item, search));
-    return { items, fetchedAt: this.now().toISOString(), cursor: "baseline" };
-  }
-
-  async search(search: SavedSearch): Promise<ProviderSearchResult> {
-    const count = (this.pollCounts.get(search.id) ?? 0) + 1;
-    this.pollCounts.set(search.id, count);
-    if (this.failSometimes && count % 7 === 0) throw new Error("Panne temporaire simulée du provider");
-    const now = this.now().getTime();
-    const baseline = templates.slice(0, 3).map((item, index) => this.makeItem(item, new Date(now - (index + 4) * 60_000)));
-    const revealCount = Math.min(4, count);
-    const revealed = templates.slice(3, 3 + revealCount).map((item, index) =>
-      this.makeItem(item, new Date(now - Math.max(0, revealCount - index - 1) * 8_000))
-    );
-    if (count >= 4) revealed.push(this.makeItem(templates[7], new Date(now - 70_000)));
-    const items = [...revealed.reverse(), ...baseline].filter((item) => itemMatchesSearch(item, search));
-    return { items, fetchedAt: this.now().toISOString(), cursor: `poll-${count}` };
-  }
-}
-
 const VINTED_ORIGIN = "https://www.vinted.fr";
 const MIN_VINTED_INTERVAL_MS = 20_000;
+const VINTED_CATEGORY_PATHS: Record<string, string> = {
+  women: "/catalog/1904-women",
+  men: "/catalog/5-men",
+  kids: "/catalog/1193-kids",
+  home: "/catalog/1918-home"
+};
 
 interface RawVintedCard {
   href: string;
@@ -284,7 +205,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     this.headless = options.headless ?? true;
     this.minIntervalMs = Math.max(MIN_VINTED_INTERVAL_MS, options.minIntervalMs ?? MIN_VINTED_INTERVAL_MS);
     this.navigationTimeoutMs = Math.max(5_000, options.navigationTimeoutMs ?? 25_000);
-    this.maxItems = Math.min(100, Math.max(1, options.maxItems ?? 40));
+    this.maxItems = Math.min(100, Math.max(1, options.maxItems ?? 100));
     this.nodeExecutable = options.nodeExecutable ?? process.env.VINTED_NODE_EXECUTABLE ?? "node";
     this.now = options.now ?? (() => new Date());
   }
@@ -339,6 +260,17 @@ export class VintedPlaywrightProvider implements CatalogProvider {
 
   private async collect(search: SavedSearch): Promise<ProviderSearchResult> {
     if (search.market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${search.market}`);
+    const unsupported = [
+      search.filters.category && !VINTED_CATEGORY_PATHS[search.filters.category] ? "catégorie" : "",
+      search.filters.colors.length ? "couleurs" : "",
+      search.filters.materials.length ? "matières" : "",
+      search.filters.pattern ? "motif" : "",
+      search.filters.sellerCountry ? "pays vendeur" : "",
+      Object.keys(search.filters.providerSpecific).length ? "filtres spécifiques" : ""
+    ].filter(Boolean);
+    if (unsupported.length) {
+      throw new Error(`Filtres non disponibles avec les cartes catalogue Vinted : ${unsupported.join(", ")}`);
+    }
     return this.enqueue(async () => {
       const waitMs = this.lastNavigationAt + this.minIntervalMs - Date.now();
       if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
@@ -348,7 +280,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   }
 
   private searchUrl(search: SavedSearch): string {
-    const url = new URL("/catalog", VINTED_ORIGIN);
+    const url = new URL(search.filters.category ? VINTED_CATEGORY_PATHS[search.filters.category]! : "/catalog", VINTED_ORIGIN);
     const allTerms = search.includeMode === "all" ? search.includeTerms : [];
     const searchText = [search.query, ...allTerms].map((part) => part.trim()).filter(Boolean).join(" ");
     if (searchText) url.searchParams.set("search_text", searchText);
@@ -366,7 +298,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
       maxItems: this.maxItems
     }, this.navigationTimeoutMs + 20_000);
     const fetchedAt = this.now().toISOString();
-    const items = cards.flatMap((card): CatalogItem[] => {
+    const parsedItems = cards.flatMap((card): CatalogItem[] => {
       const externalId = itemIdFromHref(card.href);
       const price = parsePrice(card.priceText);
       if (!externalId || price === null) return [];
@@ -391,11 +323,12 @@ export class VintedPlaywrightProvider implements CatalogProvider {
         mediaCacheAllowed: false,
         metadata: { publishedAtSource: "first-seen", collection: "playwright-stealth" }
       }];
-    }).filter((item) => itemMatchesSearch(item, search));
+    });
 
-    if (cards.length > 0 && items.length === 0) {
+    if (cards.length > 0 && parsedItems.length === 0) {
       throw new Error("Les cartes Vinted ont été trouvées, mais leur format n’a pas pu être interprété");
     }
+    const items = parsedItems.filter((item) => itemMatchesSearch(item, search));
     return { items, fetchedAt };
   }
 
@@ -484,18 +417,17 @@ export class VintedPlaywrightProvider implements CatalogProvider {
 }
 
 export function createCatalogProvider(): CatalogProvider {
-  const provider = (process.env.CATALOG_PROVIDER ?? "mock").trim().toLocaleLowerCase();
-  if (provider === "mock") return new MockCatalogProvider({ failSometimes: process.env.MOCK_FAILURES === "true" });
-  if (provider === "vinted" || provider === "vinted-playwright") {
-    if (process.env.VINTED_AUTHORIZATION_CONFIRMED !== "true") {
-      throw new Error("VINTED_AUTHORIZATION_CONFIRMED=true est requis pour activer le provider Vinted");
-    }
-    return new VintedPlaywrightProvider({
-      headless: process.env.VINTED_HEADLESS !== "false",
-      minIntervalMs: positiveInteger(process.env.VINTED_MIN_INTERVAL_SECONDS, 20) * 1_000,
-      navigationTimeoutMs: positiveInteger(process.env.VINTED_NAVIGATION_TIMEOUT_SECONDS, 25) * 1_000,
-      maxItems: positiveInteger(process.env.VINTED_MAX_ITEMS, 40)
-    });
+  const provider = (process.env.CATALOG_PROVIDER ?? "vinted-playwright").trim().toLocaleLowerCase();
+  if (provider !== "vinted" && provider !== "vinted-playwright") {
+    throw new Error(`CATALOG_PROVIDER non pris en charge : ${provider}`);
   }
-  throw new Error(`CATALOG_PROVIDER inconnu : ${provider}`);
+  if (process.env.VINTED_AUTHORIZATION_CONFIRMED !== "true") {
+    throw new Error("VINTED_AUTHORIZATION_CONFIRMED=true est requis pour activer le provider Vinted");
+  }
+  return new VintedPlaywrightProvider({
+    headless: process.env.VINTED_HEADLESS !== "false",
+    minIntervalMs: positiveInteger(process.env.VINTED_MIN_INTERVAL_SECONDS, 20) * 1_000,
+    navigationTimeoutMs: positiveInteger(process.env.VINTED_NAVIGATION_TIMEOUT_SECONDS, 25) * 1_000,
+    maxItems: positiveInteger(process.env.VINTED_MAX_ITEMS, 100)
+  });
 }

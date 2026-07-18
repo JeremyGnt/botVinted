@@ -4,7 +4,7 @@ import { logger } from "./logger";
 const { app, worker, provider, config } = createApp();
 
 app.listen({ port: config.port, hostname: "0.0.0.0" });
-logger.info("server_listening", { port: config.port, demoMode: config.demoMode, appUrl: config.appUrl });
+logger.info("server_listening", { port: config.port, appUrl: config.appUrl });
 
 let shuttingDown = false;
 

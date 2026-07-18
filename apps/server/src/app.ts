@@ -13,7 +13,6 @@ import { Elysia } from "elysia";
 import { z } from "zod";
 import { loadConfig, type AppConfig } from "./config";
 import { logger } from "./logger";
-import { MemoryRepository } from "./memory-repository";
 import {
   clearOwnerSessionCookie,
   createOwnerSessionToken,
@@ -65,13 +64,11 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 function buildRepository(config: AppConfig): Repository {
-  if (config.demoMode) return new MemoryRepository(true);
-  if (!config.supabaseUrl || !config.supabaseSecretKey) throw new Error("SUPABASE_URL et SUPABASE_SECRET_KEY sont requis hors mode démo");
+  if (!config.supabaseUrl || !config.supabaseSecretKey) throw new Error("SUPABASE_URL et SUPABASE_SECRET_KEY sont requis");
   return new SupabaseRepository(config.supabaseUrl, config.supabaseSecretKey);
 }
 
 function validateProductionAccess(config: AppConfig): void {
-  if (config.demoMode) return;
   if (!z.string().uuid().safeParse(config.ownerId).success) throw new Error("OWNER_ID doit contenir l’identifiant UUID du propriétaire");
   if (!/^[a-f0-9]{64}$/i.test(config.ownerAccessCodeHash)) throw new Error("OWNER_ACCESS_CODE_HASH doit être un SHA-256 hexadécimal");
 }
@@ -87,14 +84,12 @@ export function createApp(dependencies: AppDependencies = {}) {
   const production = process.env.NODE_ENV === "production";
 
   async function hasOwnerSession(request: Request): Promise<boolean> {
-    if (config.demoMode) return true;
     const token = readCookie(request, OWNER_SESSION_COOKIE);
     if (!token) return false;
     return repository.hasOwnerSession(config.ownerId, hashOwnerSessionToken(token));
   }
 
   async function ownerId(request: Request): Promise<string> {
-    if (config.demoMode) return "demo-owner";
     if (!await hasOwnerSession(request)) throw new HttpError(401, "AUTH_REQUIRED", "Code propriétaire requis");
     return config.ownerId;
   }
@@ -143,7 +138,6 @@ export function createApp(dependencies: AppDependencies = {}) {
       return { ok: health.ok, repository: repository.kind, provider: health };
     })
     .get("/api/config", (): PublicConfig => ({
-      demoMode: config.demoMode,
       appUrl: config.appUrl,
       vapidPublicKey: config.vapidPublicKey || null,
       pollIntervalSeconds: config.pollIntervalSeconds
@@ -155,24 +149,22 @@ export function createApp(dependencies: AppDependencies = {}) {
     .post("/api/auth/session", async ({ request, body, set }) => {
       rateLimit(request, "owner-unlock", 5, 15 * 60_000);
       const code = parse(z.object({ code: z.string().min(12).max(128) }), body).code;
-      if (!config.demoMode && !verifyOwnerAccessCode(code, config.ownerAccessCodeHash)) {
+      if (!verifyOwnerAccessCode(code, config.ownerAccessCodeHash)) {
         throw new HttpError(401, "INVALID_ACCESS_CODE", "Code propriétaire incorrect");
       }
-      if (!config.demoMode) {
-        const token = createOwnerSessionToken();
-        await repository.createOwnerSession(
-          config.ownerId,
-          hashOwnerSessionToken(token),
-          new Date(Date.now() + OWNER_SESSION_MAX_AGE_SECONDS * 1_000).toISOString()
-        );
-        set.headers["set-cookie"] = ownerSessionCookie(token, production);
-      }
+      const token = createOwnerSessionToken();
+      await repository.createOwnerSession(
+        config.ownerId,
+        hashOwnerSessionToken(token),
+        new Date(Date.now() + OWNER_SESSION_MAX_AGE_SECONDS * 1_000).toISOString()
+      );
+      set.headers["set-cookie"] = ownerSessionCookie(token, production);
       set.headers["cache-control"] = "no-store";
       return { authenticated: true };
     })
     .delete("/api/auth/session", async ({ request, set }) => {
       const token = readCookie(request, OWNER_SESSION_COOKIE);
-      if (!config.demoMode && token) await repository.revokeOwnerSession(config.ownerId, hashOwnerSessionToken(token));
+      if (token) await repository.revokeOwnerSession(config.ownerId, hashOwnerSessionToken(token));
       set.headers["set-cookie"] = clearOwnerSessionCookie(production);
       set.headers["cache-control"] = "no-store";
       return { authenticated: false };
@@ -267,7 +259,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       if (isFile) {
         const extension = extname(candidate).toLocaleLowerCase();
         set.headers["content-type"] = mimeTypes[extension] ?? "application/octet-stream";
-        set.headers["cache-control"] = pathname.startsWith("/assets/") || pathname.startsWith("/icons/") || pathname.startsWith("/splash/") || pathname.startsWith("/mock/")
+        set.headers["cache-control"] = pathname.startsWith("/assets/") || pathname.startsWith("/icons/") || pathname.startsWith("/splash/")
           ? "public, max-age=31536000, immutable"
           : "no-cache";
         return readFileSync(candidate);

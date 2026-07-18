@@ -31,10 +31,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   initialize: async (config) => {
     if (get().initialized && get().config) return;
-    if (config.demoMode) {
-      set({ config, initialized: true, authenticated: true, error: null });
-      return;
-    }
     try {
       const response = await fetch("/api/auth/session", {
         credentials: "same-origin",

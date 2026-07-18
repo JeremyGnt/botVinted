@@ -92,7 +92,9 @@ export class SupabaseRepository implements Repository {
   }
 
   async createSearch(ownerId: string, input: CreateSearchInput): Promise<SavedSearch> {
-    const result = await this.client.from("saved_searches").insert({ ...searchPayload(ownerId, input), provider: "mock", next_poll_at: new Date().toISOString() }).select("*").single();
+    const result = await this.client.from("saved_searches").insert({
+      ...searchPayload(ownerId, input), provider: "vinted-playwright", next_poll_at: new Date().toISOString()
+    }).select("*").single();
     if (result.error || !result.data) throw new Error(`createSearch: ${result.error?.message ?? "résultat vide"}`);
     return mapSearch(result.data);
   }

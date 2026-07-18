@@ -40,11 +40,11 @@ export class MemoryRepository implements Repository {
   private pollRecords: PollRecord[] = [];
   private ownerSessions = new Map<string, { ownerId: string; expiresAt: string; revoked: boolean }>();
 
-  constructor(seed = true) {
-    if (seed) {
+  constructor(seedOwnerId?: string) {
+    if (seedOwnerId) {
       const now = new Date().toISOString();
       const seeded: SavedSearch = {
-        id: "demo-search", ownerId: "demo-owner", provider: "mock", name: "Vestes & pépites", query: "",
+        id: "e2e-search", ownerId: seedOwnerId, provider: "e2e-fixture", name: "Vestes & pépites", query: "",
         includeTerms: [], includeMode: "all", excludeTerms: ["enfant", "abîmé"], market: "FR", enabled: true,
         archived: false, color: "#54D6B7",
         filters: { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} },
@@ -82,7 +82,7 @@ export class MemoryRepository implements Repository {
   async createSearch(ownerId: string, input: CreateSearchInput): Promise<SavedSearch> {
     const now = new Date().toISOString();
     const search: SavedSearch = {
-      ...input, id: randomUUID(), ownerId, provider: "mock", archived: false, baselineAt: null, lastPolledAt: null,
+      ...input, id: randomUUID(), ownerId, provider: "e2e-fixture", archived: false, baselineAt: null, lastPolledAt: null,
       nextPollAt: now, lastError: null, failureCount: 0, createdAt: now, updatedAt: now
     };
     this.searches.set(search.id, search);
