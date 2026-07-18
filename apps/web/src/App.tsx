@@ -219,21 +219,20 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
 }
 
 function FeedPage({ navigate }: { navigate: (path: string) => void }) {
-  const { range, setRange, searchFilter, setSearchFilter } = useUiStore();
+  const { searchFilter, setSearchFilter } = useUiStore();
   const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
   const feed = useInfiniteQuery({
-    queryKey: ["feed", range, searchFilter],
+    queryKey: ["feed", searchFilter],
     initialPageParam: "",
-    queryFn: ({ pageParam }) => apiFetch<FeedPage>(`/api/feed?range=${range}&limit=20${searchFilter ? `&searchId=${encodeURIComponent(searchFilter)}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
+    queryFn: ({ pageParam }) => apiFetch<FeedPage>(`/api/feed?range=all&limit=20${searchFilter ? `&searchId=${encodeURIComponent(searchFilter)}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     refetchInterval: 15_000
   });
   const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
   return <PullToRefresh onRefresh={() => feed.refetch()}>
-    <section className="feed-overview"><Header title="Nouvelles pépites" subtitle={items.length ? `${items.length} annonce${items.length > 1 ? "s" : ""} dans votre radar` : "Votre radar personnel est actif"} action={<div className="live-pill"><span/>En veille</div>}/><InstallCard/></section>
+    <section className="feed-overview"><Header title="Nouvelles pépites" subtitle={items.length ? `${items.length} annonce${items.length > 1 ? "s" : ""} dans votre radar` : "Votre radar personnel est actif"} action={<div className="live-pill"><span/>Surveillance active</div>}/><InstallCard/></section>
     <section className="feed-controls" aria-label="Filtres du feed">
-      <div className="segmented">{(["today", "week", "all"] as const).map((value) => <button key={value} className={range === value ? "active" : ""} onClick={() => setRange(value)}>{value === "today" ? "Aujourd’hui" : value === "week" ? "Cette semaine" : "Tout"}</button>)}</div>
-      <select value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select>
+      <div className="feed-search-filter"><Icon name="search" size={19}/><select value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select></div>
     </section>
     {feed.isLoading && <CardSkeletons/>}
     {feed.isError && <ErrorState message="Le feed n’a pas pu être actualisé." retry={() => void feed.refetch()}/>} 
@@ -262,9 +261,8 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
   const run = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}/run`, { method: "POST" }), onSuccess: () => { showToast("Recherche actualisée"); void queryClient.invalidateQueries({ queryKey: ["feed"] }); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
   const archive = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}`, { method: "DELETE" }), onSuccess: () => { showToast("Recherche archivée"); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
   const summary = [search.query || "Tous les articles", ...search.filters.brands, ...search.filters.sizes].slice(0, 4).join(" · ");
-  return <article className={`search-card ${search.enabled ? "active" : "inactive"}`}>
-    <div className="search-color" style={{ background: search.color }}/>
-    <div className="search-card-main"><div className="search-card-top"><div><span className={`status-dot ${search.enabled ? "on" : ""}`}/><strong>{search.name}</strong></div><label className="switch"><input type="checkbox" checked={search.enabled} onChange={(event) => update.mutate({ enabled: event.target.checked })}/><span/></label></div>
+  return <article className={`search-card ${search.enabled ? "active" : "inactive"}`} style={{ "--search-color": search.color } as React.CSSProperties}>
+    <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><label className="switch"><input type="checkbox" checked={search.enabled} disabled={update.isPending} onChange={(event) => update.mutate({ enabled: event.target.checked })}/><span/></label></div>
       <p>{summary}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
       <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => run.mutate()} disabled={run.isPending}><Icon name="refresh" size={17}/>{run.isPending ? "Scan…" : "Scanner"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
     </div>
@@ -272,12 +270,8 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
 }
 
 function SearchesPage() {
-  const openSearchModal = useUiStore((state) => state.openSearchModal);
   const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
-  const active = searches.data?.filter((search) => search.enabled).length ?? 0;
   return <>
-    <Header title="Mes recherches" subtitle={`${active} active${active > 1 ? "s" : ""} · surveillance côté serveur`} action={<button className="header-add" onClick={() => openSearchModal()}><Icon name="plus"/>Ajouter</button>}/>
-    <div className="guardian-summary"><div className="guardian-orbit"><Icon name="shield" size={28}/><span/></div><div><strong>{active ? "Surveillance continue" : "Radar en pause"}</strong><p>{active ? "L’iPhone peut dormir : le worker continue sa veille." : "Activez une recherche pour relancer le radar."}</p></div></div>
     {searches.isLoading && <div className="search-list"><div className="search-card skeleton-card"/><div className="search-card skeleton-card"/></div>}
     {!searches.isLoading && !searches.data?.length && <EmptyState icon="search" title="Créez votre premier radar" text="Combinez mots-clés, exclusions, marques, tailles et prix."/>}
     <section className="search-list">{searches.data?.map((search) => <SearchCard key={search.id} search={search} onEdit={() => openSearchModal(search)}/>)}</section>
@@ -504,12 +498,12 @@ function OpenRedirect({ id, navigate }: { id: string; navigate: (path: string) =
 function BottomNav() {
   const { tab, setTab } = useUiStore();
   const tabs: Array<{ id: AppTab; label: string; icon: IconName }> = [{ id: "feed", label: "Feed", icon: "feed" }, { id: "searches", label: "Recherches", icon: "search" }, { id: "settings", label: "Réglages", icon: "settings" }];
-  return <nav className="bottom-nav" aria-label="Navigation principale">{tabs.map((item) => <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><Icon name={item.icon}/><span>{item.label}</span></button>)}</nav>;
+  return <nav className="bottom-nav" aria-label="Navigation principale">{tabs.map((item) => <button key={item.id} className={tab === item.id ? "active" : ""} aria-current={tab === item.id ? "page" : undefined} onClick={() => setTab(item.id)}><Icon name={item.icon}/><span>{item.label}</span></button>)}</nav>;
 }
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className={`app-shell tab-${tab}`}><main className="app-content">{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Créer une recherche"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {

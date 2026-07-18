@@ -1,4 +1,4 @@
-import type { FeedRange, SavedSearch } from "@pga/contracts";
+import type { SavedSearch } from "@pga/contracts";
 import { create } from "zustand";
 
 export type AppTab = "feed" | "searches" | "settings";
@@ -20,14 +20,12 @@ function applyTheme(theme: Theme) {
 
 interface UiState {
   tab: AppTab;
-  range: FeedRange;
   searchFilter: string | undefined;
   searchModalOpen: boolean;
   editingSearch: SavedSearch | null;
   toast: string | null;
   theme: Theme;
   setTab: (tab: AppTab) => void;
-  setRange: (range: FeedRange) => void;
   setSearchFilter: (id?: string) => void;
   openSearchModal: (search?: SavedSearch) => void;
   closeSearchModal: () => void;
@@ -45,7 +43,6 @@ applyTheme(initialTheme);
 
 export const useUiStore = create<UiState>((set) => ({
   tab: initialTab,
-  range: "today",
   searchFilter: initialQuery.get("search") ?? undefined,
   searchModalOpen: initialQuery.get("create") === "1",
   editingSearch: null,
@@ -64,7 +61,6 @@ export const useUiStore = create<UiState>((set) => ({
       (document as Document & { startViewTransition: (callback: () => void) => void }).startViewTransition(updateTab);
     } else updateTab();
   },
-  setRange: (range) => set({ range }),
   setSearchFilter: (searchFilter) => set({ searchFilter }),
   openSearchModal: (editingSearch) => set({ searchModalOpen: true, editingSearch: editingSearch ?? null }),
   closeSearchModal: () => set({ searchModalOpen: false, editingSearch: null }),

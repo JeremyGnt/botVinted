@@ -27,9 +27,12 @@ registerRoute(
 );
 
 registerRoute(
-  ({ request }) => request.destination === "image",
+  // Images Vinted are third-party, signed/lazy CDN resources. Let the browser
+  // load them directly: CacheFirst throws when their network response is absent,
+  // which was surfacing as unhandled Workbox errors and blank feed images.
+  ({ request, url }) => request.destination === "image" && url.origin === self.location.origin,
   new CacheFirst({
-    cacheName: "pga-images-v2",
+    cacheName: "pga-app-images-v1",
     plugins: [
       new CacheableResponsePlugin({ statuses: [0, 200] }),
       new ExpirationPlugin({ maxEntries: 750, maxAgeSeconds: 120 * 86_400, purgeOnQuotaError: true })

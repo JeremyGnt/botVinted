@@ -8,7 +8,7 @@ test("conserve le rendu des écrans principaux", async ({ page }) => {
   await expect(page).toHaveScreenshot("feed.png", { animations: "disabled", maxDiffPixelRatio: 0.01 });
 
   await page.getByRole("button", { name: "Recherches" }).click();
-  await expect(page.getByRole("heading", { name: "Mes recherches" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recherches" })).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveScreenshot("searches.png", { animations: "disabled", maxDiffPixelRatio: 0.01 });
 
   await page.getByRole("button", { name: "Ajouter" }).click();
