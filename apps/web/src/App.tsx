@@ -65,6 +65,11 @@ function springValue({
   onUpdate: (value: number) => void;
   onComplete?: () => void;
 }) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    onUpdate(target);
+    onComplete?.();
+    return () => undefined;
+  }
   let value = from;
   let speed = velocity;
   let frame = 0;
@@ -102,7 +107,7 @@ function useAppRoute() {
 function UpdatePrompt() {
   const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW({ immediate: true });
   if (!needRefresh) return null;
-  return <div className="update-prompt"><div><strong>Mise à jour prête</strong><span>Guardian vient d’être amélioré.</span></div><button onClick={() => void updateServiceWorker(true)}>Actualiser</button><button className="icon-button" onClick={() => setNeedRefresh(false)}><Icon name="close" /></button></div>;
+  return <div className="update-prompt"><div><strong>Mise à jour prête</strong><span>Guardian vient d’être amélioré.</span></div><button onClick={() => void updateServiceWorker(true)}>Actualiser</button><button className="icon-button" onClick={() => setNeedRefresh(false)} aria-label="Fermer"><Icon name="close" /></button></div>;
 }
 
 function Toast() {
@@ -132,7 +137,12 @@ function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unkno
     spring.current?.();
     spring.current = springValue({ from: latestDistance.current, target, damping, response, onUpdate: updateDistance, onComplete });
   };
-  const onTouchStart = (event: React.TouchEvent) => { if (window.scrollY <= 0) startY.current = event.touches[0]?.clientY ?? 0; };
+  const onTouchStart = (event: React.TouchEvent) => {
+    if (window.scrollY <= 0 && !refreshing.current) {
+      spring.current?.();
+      startY.current = event.touches[0]?.clientY ?? 0;
+    }
+  };
   const onTouchMove = (event: React.TouchEvent) => {
     if (!startY.current || window.scrollY > 0) return;
     const delta = Math.max(0, (event.touches[0]?.clientY ?? 0) - startY.current);
@@ -186,7 +196,7 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["feed"] })
   });
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (!event.isPrimary || event.clientX < 28) return;
+    if (!event.isPrimary || event.button !== 0 || event.clientX < 28) return;
     spring.current?.();
     dragStart.current = { x: event.clientX, y: event.clientY, origin: translateLive.current, intent: "pending" };
     velocityHistory.current = [{ x: event.clientX, time: performance.now() }];
@@ -228,7 +238,7 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
       velocity,
       damping: Math.abs(velocity) > 120 ? 0.8 : 1,
       response: Math.abs(velocity) > 120 ? 0.3 : 0.4,
-      onUpdate: (value) => updateTranslate(value > 0 ? rubberband(value, 112) : value)
+      onUpdate: (value) => updateTranslate(value > 0 ? rubberband(value, 112) : value < -112 ? -112 + rubberband(value + 112, 112) : value)
     });
   };
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
@@ -294,7 +304,7 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
     <div className="search-color" style={{ background: search.color }}/>
     <div className="search-card-main"><div className="search-card-top"><div><span className={`status-dot ${search.enabled ? "on" : ""}`}/><strong>{search.name}</strong></div><label className="switch"><input type="checkbox" checked={search.enabled} onChange={(event) => update.mutate({ enabled: event.target.checked })}/><span/></label></div>
       <p>{summary}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
-      <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => run.mutate()} disabled={run.isPending}><Icon name="refresh" size={17}/>{run.isPending ? "Scan…" : "Scanner"}</button><button className="danger" onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
+      <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => run.mutate()} disabled={run.isPending}><Icon name="refresh" size={17}/>{run.isPending ? "Scan…" : "Scanner"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
     </div>
   </article>;
 }
@@ -319,6 +329,10 @@ function SearchModal() {
   const { searchModalOpen, editingSearch, closeSearchModal, showToast } = useUiStore();
   const queryClient = useQueryClient();
   const definitions = useQuery({ queryKey: ["filter-definitions"], queryFn: () => apiFetch<FilterDefinition[]>("/api/filter-definitions"), enabled: searchModalOpen });
+  const modalRef = useRef<HTMLElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const sheetSpring = useRef<(() => void) | null>(null);
+  const sheetGesture = useRef<{ startY: number; origin: number; current: number; history: Array<{ y: number; time: number }> } | null>(null);
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [includes, setIncludes] = useState("");
@@ -335,6 +349,22 @@ function SearchModal() {
     setIncludeMode(editingSearch?.includeMode ?? "all"); setColor(editingSearch?.color ?? colors[0]!); setEnabled(editingSearch?.enabled ?? true);
     setFilters(editingSearch ? structuredClone(editingSearch.filters) : structuredClone(emptyFilters)); setSection("essentials");
   }, [searchModalOpen, editingSearch]);
+  useEffect(() => {
+    if (!searchModalOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const modal = modalRef.current;
+      if (!modal) return;
+      const start = Math.min(72, modal.getBoundingClientRect().height * 0.12);
+      const apply = (value: number) => {
+        const progress = Math.max(0, Math.min(1, value / Math.max(1, modal.getBoundingClientRect().height)));
+        modal.style.transform = `translate3d(0, ${value}px, 0) scale(${1 - progress * 0.015})`;
+        backdropRef.current?.style.setProperty("--sheet-progress", String(progress));
+      };
+      apply(start);
+      sheetSpring.current = springValue({ from: start, target: 0, damping: 1, response: 0.35, onUpdate: apply });
+    });
+    return () => { cancelAnimationFrame(frame); sheetSpring.current?.(); };
+  }, [searchModalOpen]);
   const mutation = useMutation({
     mutationFn: (input: CreateSearchInput) => editingSearch
       ? apiFetch(`/api/searches/${editingSearch.id}`, { method: "PATCH", ...jsonBody(input) })
@@ -342,6 +372,65 @@ function SearchModal() {
     onSuccess: () => { showToast(editingSearch ? "Recherche mise à jour" : "Radar créé — baseline en cours"); closeSearchModal(); void queryClient.invalidateQueries({ queryKey: ["searches"] }); },
   });
   if (!searchModalOpen) return null;
+  const applySheetPosition = (value: number) => {
+    const modal = modalRef.current;
+    if (!modal) return;
+    const height = Math.max(1, modal.getBoundingClientRect().height);
+    const progress = Math.max(0, Math.min(1, value / height));
+    modal.style.transform = `translate3d(0, ${value}px, 0) scale(${1 - progress * 0.015})`;
+    modal.style.opacity = String(1 - progress * 0.18);
+    backdropRef.current?.style.setProperty("--sheet-progress", String(progress));
+  };
+  const springSheetTo = (from: number, target: number, velocity = 0, onComplete?: () => void) => {
+    sheetSpring.current?.();
+    sheetSpring.current = springValue({
+      from, target, velocity,
+      damping: Math.abs(velocity) > 120 ? 0.8 : 1,
+      response: Math.abs(velocity) > 120 ? 0.3 : 0.4,
+      onUpdate: applySheetPosition,
+      onComplete
+    });
+  };
+  const dismissModal = () => {
+    const modal = modalRef.current;
+    if (!modal) { closeSearchModal(); return; }
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(modal).transform);
+    springSheetTo(matrix.m42, modal.getBoundingClientRect().height, 0, closeSearchModal);
+  };
+  const onSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const modal = modalRef.current;
+    if (!modal) return;
+    sheetSpring.current?.();
+    const current = new DOMMatrixReadOnly(getComputedStyle(modal).transform).m42;
+    applySheetPosition(current);
+    sheetGesture.current = { startY: event.clientY, origin: current, current, history: [{ y: event.clientY, time: performance.now() }] };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onSheetPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = sheetGesture.current;
+    const modal = modalRef.current;
+    if (!gesture || !modal) return;
+    const delta = event.clientY - gesture.startY;
+    if (Math.abs(delta) < 10 && gesture.current === gesture.origin) return;
+    const raw = gesture.origin + delta;
+    gesture.current = raw < 0 ? rubberband(raw, modal.getBoundingClientRect().height) : raw;
+    gesture.history = [...gesture.history, { y: event.clientY, time: performance.now() }].slice(-5);
+    applySheetPosition(gesture.current);
+  };
+  const onSheetPointerUp = () => {
+    const gesture = sheetGesture.current;
+    const modal = modalRef.current;
+    if (!gesture || !modal) return;
+    const last = gesture.history.at(-1);
+    const first = gesture.history.find((sample) => last && last.time - sample.time <= 100) ?? gesture.history[0];
+    const velocity = first && last && last.time > first.time ? ((last.y - first.y) / (last.time - first.time)) * 1000 : 0;
+    const height = modal.getBoundingClientRect().height;
+    const endpoint = gesture.current + project(velocity, 0.99);
+    const dismiss = Math.abs(endpoint - height) < Math.abs(endpoint);
+    sheetGesture.current = null;
+    springSheetTo(gesture.current, dismiss ? height : 0, velocity, dismiss ? closeSearchModal : undefined);
+  };
   const setFilter = (key: string, value: unknown) => setFilters((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -350,8 +439,8 @@ function SearchModal() {
       excludeTerms: excludes.split(",").map((value) => value.trim()).filter(Boolean), market: "FR", enabled, color, filters
     });
   };
-  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
-    <div className="sheet-handle"/><header><button className="icon-button" onClick={closeSearchModal}><Icon name="close"/></button><div><p className="eyebrow">Radar personnel</p><h2>{editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}</h2></div><button className="save-top" form="search-form" type="submit" disabled={mutation.isPending}>Enregistrer</button></header>
+  return <div className="modal-backdrop" ref={backdropRef} role="presentation"><section ref={modalRef} className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
+    <div className="sheet-handle-zone" onPointerDown={onSheetPointerDown} onPointerMove={onSheetPointerMove} onPointerUp={onSheetPointerUp} onPointerCancel={onSheetPointerUp}><div className="sheet-handle"/></div><header><button className="icon-button" onClick={dismissModal} aria-label="Fermer"><Icon name="close"/></button><div><p className="eyebrow">Radar personnel</p><h2>{editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}</h2></div><button className="save-top" form="search-form" type="submit" disabled={mutation.isPending}>Enregistrer</button></header>
     <div className="modal-tabs"><button className={section === "essentials" ? "active" : ""} onClick={() => setSection("essentials")}>Essentiel</button><button className={section === "filters" ? "active" : ""} onClick={() => setSection("filters")}>Filtres avancés</button></div>
     <form id="search-form" onSubmit={submit}>
       {section === "essentials" ? <>
@@ -432,10 +521,10 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   useEffect(() => {
     if (item.data && !item.data.isRead) void apiFetch(`/api/items/${id}/read`, { method: "POST", ...jsonBody({ read: true }) }).then(() => void queryClient.invalidateQueries({ queryKey: ["feed"] }));
   }, [item.data, id, queryClient]);
-  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button onClick={() => history.back()}><Icon name="arrow"/></button><BrandMark compact/></div><CardSkeletons/></main>;
+  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/></div><CardSkeletons/></main>;
   if (!item.data) return <main className="detail-page"><ErrorState message="Cette annonce n’est plus disponible." retry={() => void item.refetch()}/></main>;
   const data = item.data;
-  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }}><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{data.condition === "very_good" ? "Très bon" : "Bon"}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
+  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{data.condition === "very_good" ? "Très bon" : "Bon"}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
 }
 
 function OpenRedirect({ id, navigate }: { id: string; navigate: (path: string) => void }) {
@@ -452,7 +541,7 @@ function BottomNav() {
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className="app-shell"><main className="app-content">{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Créer une recherche"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+  return <div className={`app-shell tab-${tab}`}><main className="app-content">{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Créer une recherche"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {

@@ -1,17 +1,56 @@
-.git
-.github
-.idea
-.vscode
-.railway
-node_modules
-**/node_modules
-**/dist
-coverage
-playwright-report
-test-results
+# Version control, CI, and editor settings
+.git/
+.github/
+.idea/
+.vscode/
+.railway/
+
+# Dependencies and package-manager caches
+node_modules/
+**/node_modules/
+.bun/
+.npm/
+.pnpm-store/
+.yarn/
+
+# Build, test, and tool artifacts
+**/dist/
+**/build/
+coverage/
+.vite/
+.turbo/
+.cache/
+playwright-report/
+blob-report/
+test-results/
+*.tsbuildinfo
+*.lcov
+
+# Environment files and secrets (examples stay available to the build)
 .env
 .env.*
 !.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+secrets/
+
+# Runtime files
 *.log
-supabase/.branches
-supabase/.temp
+logs/
+*.pid
+*.pid.lock
+tmp/
+temp/
+
+# Local Supabase state
+supabase/.branches/
+supabase/.temp/
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+Desktop.ini
