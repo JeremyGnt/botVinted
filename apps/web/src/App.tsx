@@ -118,7 +118,7 @@ function Toast() {
 }
 
 function Header({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
-  return <header className="app-header"><div className="header-copy"><p className="eyebrow">PGA Guardian</p><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action && <div className="header-action">{action}</div>}</header>;
+  return <header className="app-header"><div className="header-mark" aria-hidden><Icon name="shield" size={23}/></div><div className="header-copy"><p className="eyebrow">PGA Guardian</p><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action && <div className="header-action">{action}</div>}</header>;
 }
 
 function InstallCard() {
@@ -244,9 +244,8 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
     <div className="swipe-action"><Icon name="check"/><span>Vue</span></div>
     <div className="feed-card-inner" style={{ transform: `translateX(${translate}px)` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-      <ImageCarousel item={item}/>
+      <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div></div>
       <div className="card-content">
-        <div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div>
         <button className="card-title" onClick={() => navigate(`/items/${item.id}`)}><span>{item.title}</span><Icon name="chevron" size={20}/></button>
         <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition === "very_good" ? "Très bon état" : "Bon état"].filter(Boolean).join(" · ")}</span></div>
         <div className="card-actions"><button className="ghost-button" onClick={() => markRead.mutate(!item.isRead)} aria-label={item.isRead ? "Marquer comme non vue" : "Marquer comme vue"}><Icon name="eye" size={19}/>{item.isRead ? "Revoir" : "Marquer vue"}</button><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer">Voir l’article <Icon name="external" size={17}/></a></div>
@@ -267,8 +266,7 @@ function FeedPage({ navigate }: { navigate: (path: string) => void }) {
   });
   const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
   return <PullToRefresh onRefresh={() => feed.refetch()}>
-    <Header title="Nouvelles pépites" subtitle={items.length ? `${items.length} annonce${items.length > 1 ? "s" : ""} dans votre radar` : "Votre radar personnel est actif"} action={<div className="live-pill"><span/>En veille</div>}/>
-    <InstallCard/>
+    <section className="feed-overview"><Header title="Nouvelles pépites" subtitle={items.length ? `${items.length} annonce${items.length > 1 ? "s" : ""} dans votre radar` : "Votre radar personnel est actif"} action={<div className="live-pill"><span/>En veille</div>}/><InstallCard/></section>
     <section className="feed-controls" aria-label="Filtres du feed">
       <div className="segmented">{(["today", "week", "all"] as const).map((value) => <button key={value} className={range === value ? "active" : ""} onClick={() => setRange(value)}>{value === "today" ? "Aujourd’hui" : value === "week" ? "Cette semaine" : "Tout"}</button>)}</div>
       <select value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select>

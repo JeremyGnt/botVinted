@@ -8,6 +8,10 @@ import { AuthGate } from "./auth";
 import { App } from "./App";
 import "./styles.css";
 
+if (import.meta.env.DEV && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())));
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 30_000, gcTime: 7 * 86_400_000, retry: 2, refetchOnWindowFocus: true },
