@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export type { Database } from "./database.types";
+
 export const searchFiltersSchema = z.object({
   category: z.string().optional(),
   brands: z.array(z.string()).default([]),

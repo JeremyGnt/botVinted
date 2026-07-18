@@ -1,11 +1,12 @@
+import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.SUPABASE_URL;
-const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const serviceRole = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
 const email = process.env.OWNER_EMAIL?.toLocaleLowerCase();
 
 if (!url || !serviceRole || !email) {
-  throw new Error("SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY et OWNER_EMAIL sont requis");
+  throw new Error("SUPABASE_URL, SUPABASE_SECRET_KEY et OWNER_EMAIL sont requis");
 }
 
 const supabase = createClient(url, serviceRole, { auth: { persistSession: false } });

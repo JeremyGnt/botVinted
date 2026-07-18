@@ -1,0 +1,62 @@
+param(
+  [string]$Domain = "https://guardian-production-d0fc.up.railway.app"
+)
+
+$ErrorActionPreference = "Stop"
+$workspace = Split-Path -Parent $PSScriptRoot
+$envPath = Join-Path $workspace ".env"
+
+if (-not (Test-Path -LiteralPath $envPath)) {
+  throw "Fichier .env absent. Copiez .env.example puis renseignez les secrets."
+}
+
+$values = @{}
+Get-Content -LiteralPath $envPath | ForEach-Object {
+  if ($_ -match '^([A-Z][A-Z0-9_]*)=(.*)$') {
+    $values[$Matches[1]] = $Matches[2]
+  }
+}
+
+$secret = if ($values["SUPABASE_SECRET_KEY"]) {
+  $values["SUPABASE_SECRET_KEY"]
+} else {
+  $values["SUPABASE_SERVICE_ROLE_KEY"]
+}
+
+if (-not $secret) {
+  throw "SUPABASE_SECRET_KEY est vide. Créez/copiez une clé sb_secret_ depuis Supabase avant le passage en production."
+}
+
+$values["NODE_ENV"] = "production"
+$values["APP_URL"] = $Domain.TrimEnd("/")
+$values["SERVER_URL"] = $Domain.TrimEnd("/")
+$values["DEMO_MODE"] = "false"
+$values["SUPABASE_SECRET_KEY"] = $secret
+
+$required = @(
+  "NODE_ENV", "PORT", "APP_URL", "SERVER_URL", "DEMO_MODE", "OWNER_EMAIL",
+  "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY",
+  "VAPID_SUBJECT", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CATALOG_PROVIDER",
+  "POLL_INTERVAL_SECONDS", "MOCK_POLL_INTERVAL_SECONDS", "MOCK_FAILURES", "LOG_LEVEL"
+)
+
+foreach ($key in $required) {
+  if (-not $values[$key]) { throw "Variable obligatoire absente : $key" }
+}
+
+$arguments = @("variable", "set")
+foreach ($key in $required) { $arguments += "$key=$($values[$key])" }
+$arguments += "--skip-deploys"
+
+Push-Location $workspace
+try {
+  & npx -y "@railway/cli@latest" @arguments | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Échec de l’injection des variables Railway." }
+
+  & npx -y "@railway/cli@latest" up --service guardian --ci
+  if ($LASTEXITCODE -ne 0) { throw "Le déploiement Railway a échoué. Consultez les logs de build Railway." }
+} finally {
+  Pop-Location
+}
+
+Write-Host "Déploiement terminé : $Domain"

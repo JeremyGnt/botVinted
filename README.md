@@ -45,8 +45,8 @@ bun run check
 
 ## Passage à Supabase
 
-1. Créez un projet Supabase dans une région proche du worker Railway.
-2. Exécutez `supabase/migrations/202607180001_initial_schema.sql` dans le SQL Editor, ou utilisez `supabase db push` avec la CLI.
+1. Le dépôt est lié au projet Supabase `botVinted` (`eu-central-1`) via `supabase/config.toml`.
+2. Les migrations versionnées de `supabase/migrations` sont déjà appliquées au projet distant. Pour un autre projet, utilisez `supabase db push`.
 3. Dans Authentication, désactivez les inscriptions publiques. Le client utilise déjà `shouldCreateUser: false`.
 4. Dans le modèle d’email Magic Link, remplacez le lien par un code visible avec `{{ .Token }}` afin que le code puisse être saisi dans la PWA installée.
 5. Configurez un SMTP personnalisé pour un envoi OTP fiable en production.
@@ -58,8 +58,8 @@ APP_URL=https://guardian.example.com
 SERVER_URL=https://guardian.example.com
 OWNER_EMAIL=vous@example.com
 SUPABASE_URL=https://votre-projet.supabase.co
-SUPABASE_ANON_KEY=...
-SUPABASE_SERVICE_ROLE_KEY=...
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_SECRET_KEY=sb_secret_...
 CATALOG_PROVIDER=mock
 POLL_INTERVAL_SECONDS=60
 ```
@@ -70,7 +70,7 @@ Créez ensuite le propriétaire :
 bun run owner:create
 ```
 
-La service-role ne doit jamais être exposée dans le navigateur. Seules l’URL Supabase et la clé anon sont renvoyées par `/api/config`.
+La clé secrète ne doit jamais être exposée dans le navigateur. Seules l’URL Supabase et la clé publiable sont renvoyées par `/api/config`. Une ancienne clé `SUPABASE_SERVICE_ROLE_KEY` reste acceptée uniquement pour faciliter une migration depuis les projets legacy.
 
 ## Web Push sur iPhone
 
@@ -121,12 +121,23 @@ La cadence de 60 secondes est un objectif conditionné par les limites contractu
 
 ## Déploiement Railway
 
-1. Poussez le dépôt sur un hébergement Git et créez un projet Railway depuis ce dépôt.
+Le dépôt local est déjà lié dans la CLI au projet Railway `pga-guardian`, service `guardian`, domaine `https://guardian-production-d0fc.up.railway.app`. La région d’exécution est Amsterdam (`europe-west4-drams3a`). Si une version de la CLI crée un dossier `.railway/`, il reste volontairement ignoré par Git.
+
+1. Connectez Railway avec `npx @railway/cli login`, puis liez/créez le projet avec la CLI ou poussez le dépôt sur un hébergement Git.
 2. Railway détecte `railway.toml` et construit le Dockerfile multi-stage.
 3. Ajoutez toutes les variables de production. Réglez `APP_URL` et `SERVER_URL` sur le domaine Railway ou votre domaine personnalisé.
 4. Utilisez une instance toujours active. Le worker ne doit pas être mis en veille.
 5. Conservez une seule réplique initialement. Les leases PostgreSQL rendent néanmoins les collectes sûres si plusieurs workers sont lancés.
 6. Vérifiez `/health/live`, `/health/ready`, puis le tableau de santé dans la PWA.
+
+Après avoir placé `SUPABASE_SECRET_KEY` dans le `.env` local, une seule commande injecte les secrets, force `DEMO_MODE=false` et déploie sans les afficher :
+
+```powershell
+bun run owner:create
+bun run deploy:railway
+```
+
+Sur le palier gratuit, Railway peut refuser de programmer un build pendant les heures de pointe avant même d’exécuter le Dockerfile. Relancez alors la même commande hors de cette fenêtre ou activez un plan permettant les déploiements continus.
 
 Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP, HSTS, Referrer-Policy, Permissions-Policy et `nosniff` sont appliqués par le backend.
 

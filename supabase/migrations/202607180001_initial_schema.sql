@@ -35,6 +35,7 @@ create table if not exists public.saved_searches (
 
 create index if not exists saved_searches_due_idx on public.saved_searches(next_poll_at)
   where enabled and not archived;
+create index if not exists saved_searches_owner_idx on public.saved_searches(owner_id);
 
 create table if not exists public.items (
   id uuid primary key default gen_random_uuid(),
@@ -76,6 +77,7 @@ create table if not exists public.search_matches (
 );
 
 create index if not exists search_matches_owner_feed_idx on public.search_matches(owner_id, first_seen_at desc);
+create index if not exists search_matches_item_idx on public.search_matches(item_id);
 
 create table if not exists public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
@@ -89,6 +91,7 @@ create table if not exists public.push_subscriptions (
   last_seen_at timestamptz not null default now(),
   revoked_at timestamptz
 );
+create index if not exists push_subscriptions_owner_idx on public.push_subscriptions(owner_id);
 
 create table if not exists public.notification_outbox (
   id uuid primary key default gen_random_uuid(),
@@ -106,6 +109,7 @@ create table if not exists public.notification_outbox (
 
 create index if not exists notification_outbox_due_idx on public.notification_outbox(next_attempt_at)
   where status = 'pending';
+create index if not exists notification_outbox_owner_idx on public.notification_outbox(owner_id);
 
 create table if not exists public.poll_runs (
   id bigint generated always as identity primary key,
@@ -121,6 +125,7 @@ create table if not exists public.poll_runs (
 );
 
 create index if not exists poll_runs_search_idx on public.poll_runs(search_id, completed_at desc);
+create index if not exists poll_runs_owner_idx on public.poll_runs(owner_id);
 
 create table if not exists public.user_settings (
   owner_id uuid primary key references public.profiles(id) on delete cascade,
@@ -152,27 +157,27 @@ alter table public.user_settings enable row level security;
 alter table public.provider_filter_cache enable row level security;
 
 drop policy if exists profiles_owner on public.profiles;
-create policy profiles_owner on public.profiles for select to authenticated using (id = auth.uid() and is_owner);
+create policy profiles_owner on public.profiles for select to authenticated using (id = (select auth.uid()) and is_owner);
 
 drop policy if exists searches_owner on public.saved_searches;
-create policy searches_owner on public.saved_searches for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy searches_owner on public.saved_searches for select to authenticated using (owner_id = (select auth.uid()));
 
 drop policy if exists items_owner_read on public.items;
 create policy items_owner_read on public.items for select to authenticated using (
-  exists (select 1 from public.search_matches m where m.item_id = items.id and m.owner_id = auth.uid())
+  exists (select 1 from public.search_matches m where m.item_id = items.id and m.owner_id = (select auth.uid()))
 );
 
 drop policy if exists matches_owner on public.search_matches;
-create policy matches_owner on public.search_matches for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy matches_owner on public.search_matches for select to authenticated using (owner_id = (select auth.uid()));
 
 drop policy if exists subscriptions_owner on public.push_subscriptions;
-create policy subscriptions_owner on public.push_subscriptions for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy subscriptions_owner on public.push_subscriptions for select to authenticated using (owner_id = (select auth.uid()));
 
 drop policy if exists poll_runs_owner_read on public.poll_runs;
-create policy poll_runs_owner_read on public.poll_runs for select to authenticated using (owner_id = auth.uid());
+create policy poll_runs_owner_read on public.poll_runs for select to authenticated using (owner_id = (select auth.uid()));
 
 drop policy if exists settings_owner on public.user_settings;
-create policy settings_owner on public.user_settings for all to authenticated using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+create policy settings_owner on public.user_settings for select to authenticated using (owner_id = (select auth.uid()));
 
 drop policy if exists filters_authenticated_read on public.provider_filter_cache;
 create policy filters_authenticated_read on public.provider_filter_cache for select to authenticated using (true);
@@ -181,20 +186,20 @@ create or replace function public.claim_due_searches(claim_limit integer default
 returns setof public.saved_searches
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog
 as $$
 begin
   return query
   with due as (
     select id from public.saved_searches
-    where enabled and not archived and next_poll_at <= now() and (lease_until is null or lease_until < now())
+    where enabled and not archived and next_poll_at <= pg_catalog.now() and (lease_until is null or lease_until < pg_catalog.now())
     order by next_poll_at asc
     for update skip locked
     limit claim_limit
   )
   update public.saved_searches s
-  set lease_until = now() + make_interval(secs => lease_seconds),
-      next_poll_at = now() + make_interval(secs => lease_seconds)
+  set lease_until = pg_catalog.now() + pg_catalog.make_interval(secs => greatest(lease_seconds, 1)),
+      next_poll_at = pg_catalog.now() + pg_catalog.make_interval(secs => greatest(lease_seconds, 1))
   from due where s.id = due.id
   returning s.*;
 end;
@@ -204,19 +209,19 @@ create or replace function public.claim_notification_jobs(claim_limit integer de
 returns setof public.notification_outbox
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog
 as $$
 begin
   return query
   with due as (
     select id from public.notification_outbox
-    where status = 'pending' and next_attempt_at <= now() and (lease_until is null or lease_until < now())
+    where status = 'pending' and next_attempt_at <= pg_catalog.now() and (lease_until is null or lease_until < pg_catalog.now())
     order by created_at asc
     for update skip locked
     limit claim_limit
   )
   update public.notification_outbox o
-  set status = 'sending', attempts = attempts + 1, lease_until = now() + interval '2 minutes'
+  set status = 'sending', attempts = attempts + 1, lease_until = pg_catalog.now() + interval '2 minutes'
   from due where o.id = due.id
   returning o.*;
 end;
@@ -227,6 +232,20 @@ revoke all on function public.claim_notification_jobs(integer) from public, anon
 grant execute on function public.claim_due_searches(integer, integer) to service_role;
 grant execute on function public.claim_notification_jobs(integer) to service_role;
 
-alter publication supabase_realtime add table public.search_matches;
+revoke all on all tables in schema public from anon, authenticated;
+grant select on public.search_matches to authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_catalog.pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'search_matches'
+  ) then
+    alter publication supabase_realtime add table public.search_matches;
+  end if;
+end;
+$$;
 
 commit;

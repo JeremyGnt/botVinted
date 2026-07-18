@@ -22,10 +22,12 @@
     "assets": "tsx scripts/generate-assets.ts",
     "vapid:generate": "tsx scripts/generate-vapid.ts",
     "owner:create": "tsx scripts/create-owner.ts",
+    "deploy:railway": "powershell -ExecutionPolicy Bypass -File scripts/deploy-railway.ps1",
     "check": "bun run typecheck && bun run test && bun run build"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",
+    "@supabase/supabase-js": "2.110.7",
     "@types/node": "24.10.1",
     "@types/web-push": "3.6.4",
     "concurrently": "9.2.1",
@@ -33,5 +35,8 @@
     "tsx": "4.21.0",
     "typescript": "7.0.2",
     "vitest": "4.1.10"
+  },
+  "dependencies": {
+    "web-push": "3.6.7"
   }
 }

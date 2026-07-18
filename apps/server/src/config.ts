@@ -13,8 +13,8 @@ export interface AppConfig {
   demoMode: boolean;
   ownerEmail: string;
   supabaseUrl: string;
-  supabaseAnonKey: string;
-  supabaseServiceRoleKey: string;
+  supabasePublishableKey: string;
+  supabaseSecretKey: string;
   vapidSubject: string;
   vapidPublicKey: string;
   vapidPrivateKey: string;
@@ -39,8 +39,8 @@ export function loadConfig(): AppConfig {
     demoMode,
     ownerEmail: (process.env.OWNER_EMAIL ?? "vous@example.com").toLocaleLowerCase(),
     supabaseUrl: process.env.SUPABASE_URL ?? "",
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? "",
-    supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
+    supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY ?? "",
+    supabaseSecretKey: process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
     vapidSubject: process.env.VAPID_SUBJECT ?? "mailto:vous@example.com",
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? "",
     vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? "",

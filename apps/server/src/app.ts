@@ -58,8 +58,8 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 
 function buildRepository(config: AppConfig): Repository {
   if (config.demoMode) return new MemoryRepository(true);
-  if (!config.supabaseUrl || !config.supabaseServiceRoleKey) throw new Error("SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont requis hors mode démo");
-  return new SupabaseRepository(config.supabaseUrl, config.supabaseServiceRoleKey);
+  if (!config.supabaseUrl || !config.supabaseSecretKey) throw new Error("SUPABASE_URL et SUPABASE_SECRET_KEY sont requis hors mode démo");
+  return new SupabaseRepository(config.supabaseUrl, config.supabaseSecretKey);
 }
 
 export function createApp(dependencies: AppDependencies = {}) {
@@ -68,8 +68,8 @@ export function createApp(dependencies: AppDependencies = {}) {
   const provider = dependencies.provider ?? createCatalogProvider();
   const push = new PushService(repository, config);
   const worker = new PollingWorker(repository, provider, push, config);
-  const authClient: SupabaseClient | null = !config.demoMode && config.supabaseUrl && config.supabaseServiceRoleKey
-    ? createClient(config.supabaseUrl, config.supabaseServiceRoleKey, { auth: { persistSession: false } })
+  const authClient: SupabaseClient | null = !config.demoMode && config.supabaseUrl && config.supabaseSecretKey
+    ? createClient(config.supabaseUrl, config.supabaseSecretKey, { auth: { persistSession: false } })
     : null;
   const rateLimits = new Map<string, { count: number; resetAt: number }>();
 
@@ -130,7 +130,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       demoMode: config.demoMode,
       appUrl: config.appUrl,
       supabaseUrl: config.supabaseUrl || null,
-      supabaseAnonKey: config.supabaseAnonKey || null,
+      supabaseAnonKey: config.supabasePublishableKey || null,
       vapidPublicKey: config.vapidPublicKey || null,
       pollIntervalSeconds: config.pollIntervalSeconds
     }))

@@ -1,13 +1,65 @@
+# Dependencies and package-manager caches
 node_modules/
+.bun/
+.npm/
+.pnpm-store/
+.yarn/
+
+# Builds, test artifacts and tool caches
 dist/
-.env
-.env.local
-.DS_Store
+build/
 coverage/
-playwright-report/
-test-results/
 .vite/
+.turbo/
+.cache/
+playwright-report/
+blob-report/
+test-results/
+*.tsbuildinfo
+*.lcov
+
+# Environment files and secrets (examples stay versioned)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+secrets/
+
+# Runtime files
 *.log
+logs/
+*.pid
+*.pid.lock
+tmp/
+temp/
+
+# Supabase and Railway local state
 supabase/.branches/
 supabase/.temp/
+.railway/
 
+# IDEs and editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.iml
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Operating systems
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+._*
