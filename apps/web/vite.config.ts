@@ -26,8 +26,8 @@ export default defineConfig({
         display: "fullscreen",
         display_override: ["fullscreen", "standalone"],
         orientation: "portrait-primary",
-        background_color: "#08111F",
-        theme_color: "#08111F",
+        background_color: "#f7f7f5",
+        theme_color: "#f7f7f5",
         categories: ["shopping", "utilities"],
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

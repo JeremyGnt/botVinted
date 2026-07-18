@@ -2,6 +2,21 @@ import type { FeedRange, SavedSearch } from "@pga/contracts";
 import { create } from "zustand";
 
 export type AppTab = "feed" | "searches" | "settings";
+export type Theme = "light" | "dark";
+
+function readInitialTheme(): Theme {
+  try {
+    return window.localStorage.getItem("pga-theme") === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#050505" : "#f7f7f5");
+}
 
 interface UiState {
   tab: AppTab;
@@ -10,6 +25,7 @@ interface UiState {
   searchModalOpen: boolean;
   editingSearch: SavedSearch | null;
   toast: string | null;
+  theme: Theme;
   setTab: (tab: AppTab) => void;
   setRange: (range: FeedRange) => void;
   setSearchFilter: (id?: string) => void;
@@ -17,12 +33,15 @@ interface UiState {
   closeSearchModal: () => void;
   showToast: (message: string) => void;
   clearToast: () => void;
+  setTheme: (theme: Theme) => void;
 }
 
 const initialQuery = new URLSearchParams(window.location.search);
 const initialTab = ["feed", "searches", "settings"].includes(initialQuery.get("tab") ?? "")
   ? initialQuery.get("tab") as AppTab
   : "feed";
+const initialTheme = readInitialTheme();
+applyTheme(initialTheme);
 
 export const useUiStore = create<UiState>((set) => ({
   tab: initialTab,
@@ -31,6 +50,7 @@ export const useUiStore = create<UiState>((set) => ({
   searchModalOpen: initialQuery.get("create") === "1",
   editingSearch: null,
   toast: null,
+  theme: initialTheme,
   setTab: (tab) => {
     const url = new URL(window.location.href);
     url.pathname = "/";
@@ -43,5 +63,10 @@ export const useUiStore = create<UiState>((set) => ({
   openSearchModal: (editingSearch) => set({ searchModalOpen: true, editingSearch: editingSearch ?? null }),
   closeSearchModal: () => set({ searchModalOpen: false, editingSearch: null }),
   showToast: (toast) => set({ toast }),
-  clearToast: () => set({ toast: null })
+  clearToast: () => set({ toast: null }),
+  setTheme: (theme) => {
+    applyTheme(theme);
+    try { window.localStorage.setItem("pga-theme", theme); } catch { /* Private browsing can deny storage. */ }
+    set({ theme });
+  }
 }));

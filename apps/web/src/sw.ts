@@ -3,7 +3,7 @@ import { clientsClaim } from "workbox-core";
 import { ExpirationPlugin } from "workbox-expiration";
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
-import { CacheFirst, NetworkFirst, StaleWhileRevalidate } from "workbox-strategies";
+import { CacheFirst, NetworkFirst } from "workbox-strategies";
 import { CacheableResponsePlugin } from "workbox-cacheable-response";
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<unknown> };
@@ -28,11 +28,11 @@ registerRoute(
 
 registerRoute(
   ({ request }) => request.destination === "image",
-  new StaleWhileRevalidate({
-    cacheName: "pga-images-v1",
+  new CacheFirst({
+    cacheName: "pga-images-v2",
     plugins: [
       new CacheableResponsePlugin({ statuses: [0, 200] }),
-      new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 90 * 86_400, purgeOnQuotaError: true })
+      new ExpirationPlugin({ maxEntries: 750, maxAgeSeconds: 120 * 86_400, purgeOnQuotaError: true })
     ]
   })
 );

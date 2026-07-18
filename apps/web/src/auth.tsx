@@ -5,7 +5,7 @@ import { useAuthStore } from "./auth-store";
 function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`brand-mark ${compact ? "compact" : ""}`} aria-label="PGA Guardian">
-      <img src="/icons/icon-192.png" alt="" />
+      <span className="brand-glyph" aria-hidden>G</span>
       <div><strong>PGA Guardian</strong><span>Personal Guardian Agent</span></div>
     </div>
   );
