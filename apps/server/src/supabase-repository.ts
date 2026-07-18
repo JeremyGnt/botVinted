@@ -121,9 +121,13 @@ export class SupabaseRepository implements Repository {
   async persistProviderItems(search: SavedSearch, items: CatalogItem[], baseline: boolean): Promise<PersistedItemResult[]> {
     const results: PersistedItemResult[] = [];
     for (const item of items) {
+      const { data: stored, error: storedError } = await this.client.from("items").select("images")
+        .eq("provider", item.provider).eq("market", item.market).eq("external_id", item.externalId).maybeSingle();
+      if (storedError) throw new Error(`findStoredItem: ${storedError.message}`);
+      const images = item.images.length ? item.images : (stored?.images ?? []);
       const itemRow = assertResult(await this.client.from("items").upsert({
         provider: item.provider, external_id: item.externalId, market: item.market, title: item.title,
-        description: item.description, price: item.price, currency: item.currency, url: item.url, images: item.images,
+        description: item.description, price: item.price, currency: item.currency, url: item.url, images,
         brand: item.brand, size: item.size, condition: item.condition, color: item.color, seller_name: item.sellerName,
         seller_country: item.sellerCountry, published_at: item.publishedAt, media_cache_allowed: item.mediaCacheAllowed,
         metadata: item.metadata ?? {}

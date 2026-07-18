@@ -102,7 +102,16 @@ function useAppRoute() {
     window.addEventListener("popstate", change);
     return () => window.removeEventListener("popstate", change);
   }, []);
-  const navigate = (next: string) => { window.history.pushState({}, "", next); setPath(new URL(next, window.location.origin).pathname); window.scrollTo(0, 0); };
+  const navigate = (next: string) => {
+    const updateRoute = () => {
+      window.history.pushState({}, "", next);
+      setPath(new URL(next, window.location.origin).pathname);
+      window.scrollTo({ top: 0 });
+    };
+    if ("startViewTransition" in document && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      (document as Document & { startViewTransition: (callback: () => void) => void }).startViewTransition(updateRoute);
+    } else updateRoute();
+  };
   return { path, navigate };
 }
 
@@ -167,15 +176,16 @@ function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unkno
 function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolean }) {
   const [index, setIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
+  const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set());
   const ref = useRef<HTMLDivElement>(null);
   const images = item.images.filter((image) => Boolean(image.url) && !failedImages.has(image.url));
   const onScroll = () => {
     const element = ref.current;
     if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
   };
-  return <div className={`carousel-wrap ${large ? "large" : ""}`}>
+  return <div className={`carousel-wrap ${large ? "large" : ""} ${images.length && !loadedImages.has(images[0]!.url) ? "is-loading" : ""}`}>
     <div className="carousel" ref={ref} onScroll={onScroll}>
-      {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} decoding="async" onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
+      {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} fetchPriority={imageIndex === 0 ? "high" : "auto"} decoding="async" referrerPolicy="no-referrer" onLoad={() => setLoadedImages((current) => new Set(current).add(image.url))} onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
         : <div className="image-fallback"><Icon name="shield" size={42}/></div>}
     </div>
     {images.length > 1 && <div className="carousel-dots">{images.map((_, dot) => <span key={dot} className={dot === index ? "active" : ""}/>)}</div>}

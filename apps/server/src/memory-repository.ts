@@ -120,6 +120,11 @@ export class MemoryRepository implements Repository {
       if (!item) {
         item = { ...providerItem, id: randomUUID(), firstSeenAt: now };
         this.items.set(item.id, item);
+      } else {
+        // A subsequent lazy-load race must never replace an already captured
+        // image with an empty array; successful refreshes can still enrich it.
+        item = { ...item, ...providerItem, images: providerItem.images.length ? providerItem.images : item.images };
+        this.items.set(item.id, item);
       }
       const existing = this.matches.find((match) => match.searchId === search.id && match.itemId === item!.id);
       const qualifiesAsNew = !baseline && !existing && Boolean(search.baselineAt) && new Date(item.publishedAt).getTime() >= new Date(search.baselineAt!).getTime() - 120_000;

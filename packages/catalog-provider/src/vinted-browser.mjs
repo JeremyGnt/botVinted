@@ -69,6 +69,12 @@ async function collect(payload) {
     await page.waitForSelector('a[href*="/items/"]', {
       timeout: Math.min(12_000, navigationTimeoutMs)
     }).catch(() => undefined);
+    // Vinted resolves image URLs lazily. Waiting for a real CDN source avoids
+    // persisting cards while their images are still only placeholders.
+    await page.waitForFunction(() => [...document.querySelectorAll('a[href*="/items/"] img')].some((image) => {
+      const values = [image.currentSrc, image.getAttribute("src"), image.getAttribute("data-src"), image.getAttribute("srcset"), image.getAttribute("data-srcset")];
+      return values.some((value) => value && /https?:\/\/(?:[^/]+\.)?vinted\.net\//i.test(value) && !value.startsWith("data:"));
+    }), { timeout: Math.min(8_000, navigationTimeoutMs) }).catch(() => undefined);
     const challengeText = `${await page.title()} ${await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "")}`;
     if (/captcha|vérifions que vous êtes humain|verify you are human|access denied/i.test(challengeText)) {
       throw new Error("Vinted demande une vérification humaine ; aucun contournement CAPTCHA n’est exécuté");
@@ -78,6 +84,15 @@ async function collect(payload) {
       const seen = new Set();
       const result = [];
       const largestFromSrcSet = (value) => value?.split(",").map((candidate) => candidate.trim().split(/\s+/)[0]).filter(Boolean).at(-1);
+      const validImageUrl = (value) => {
+        if (!value || value.startsWith("data:") || value.endsWith(".svg")) return undefined;
+        try {
+          const parsed = new URL(value, location.origin);
+          return /^https?:$/.test(parsed.protocol) && /(?:^|\.)vinted\.net$/i.test(parsed.hostname) ? parsed.href : undefined;
+        } catch {
+          return undefined;
+        }
+      };
       const imageUrlFrom = (element) => {
         const images = [...element.querySelectorAll("img")];
         for (const image of images) {
@@ -95,9 +110,12 @@ async function collect(payload) {
             image.currentSrc,
             image.getAttribute("src")
           ];
-          const url = candidates.find((candidate) => candidate && !candidate.startsWith("data:") && !candidate.endsWith(".svg"));
+          const url = candidates.map(validImageUrl).find(Boolean);
           if (url) return { url, alt: image.getAttribute("alt") || undefined };
         }
+        const styled = [...element.querySelectorAll("[style]")].map((node) => node.getAttribute("style")?.match(/url\(["']?([^"')]+)["']?\)/i)?.[1]);
+        const url = styled.map(validImageUrl).find(Boolean);
+        if (url) return { url };
         return undefined;
       };
       for (const node of anchors) {
