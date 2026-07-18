@@ -22,14 +22,14 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "bun apps/server/src/index.ts",
+      command: "npx --yes bun apps/server/src/index.ts",
       url: `${apiUrl}/health/live`,
       env: e2eEnv,
       reuseExistingServer: false,
       timeout: 120_000
     },
     {
-      command: `bun run --cwd apps/web dev -- --port ${webPort}`,
+      command: `npm --prefix apps/web run dev -- --port ${webPort}`,
       url: webUrl,
       env: e2eEnv,
       reuseExistingServer: false,
