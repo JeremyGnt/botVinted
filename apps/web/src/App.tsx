@@ -15,7 +15,7 @@ import { useAuthStore } from "./auth-store";
 import { disablePush, enablePush, getPushSubscription, isStandalone } from "./pwa";
 import { type AppTab, useUiStore } from "./stores";
 
-type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "shield" | "arrow" | "refresh" | "check" | "trash" | "edit" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon";
+type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "shield" | "arrow" | "refresh" | "check" | "trash" | "edit" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
 
 function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -31,7 +31,8 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     offline: <><path d="m1 1 22 22"/><path d="M16.7 11.3A5 5 0 0 0 8 14.7M5 17a4 4 0 0 0 1 7h11M18.7 18.7A4 4 0 0 0 18 11a7 7 0 0 0-11.8-4.2"/></>,
     chevron: <path d="m9 18 6-6-6-6"/>, eye: <><path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></>,
     sun: <><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></>,
-    moon: <path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.5 8.5 0 1 0 20.5 15.2Z"/>
+    moon: <path d="M20.5 15.2A8.5 8.5 0 0 1 8.8 3.5 8.5 8.5 0 1 0 20.5 15.2Z"/>,
+    system: <><rect x="4" y="4" width="16" height="12" rx="1.8"/><path d="M9 20h6M12 16v4M8 9h8"/></>
   };
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{paths[name]}</svg>;
 }
@@ -128,15 +129,6 @@ function Toast() {
   return toast ? <div className="toast" role="status"><Icon name="check" size={18}/>{toast}</div> : null;
 }
 
-function Header({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
-  return <header className="app-header"><div className="header-mark" aria-hidden><Icon name="shield" size={23}/></div><div className="header-copy"><p className="eyebrow">PGA Guardian</p><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action && <div className="header-action">{action}</div>}</header>;
-}
-
-function InstallCard() {
-  if (isStandalone()) return null;
-  return <aside className="install-card"><div className="install-icon"><Icon name="shield" /></div><div><strong>Installez Guardian</strong><p>Dans Safari, touchez Partager puis « Sur l’écran d’accueil » pour activer les notifications en veille.</p></div><span className="share-symbol">⇧</span></aside>;
-}
-
 function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unknown>; children: ReactNode }) {
   const [distance, setDistance] = useState(0);
   const startY = useRef(0);
@@ -230,7 +222,6 @@ function FeedPage({ navigate }: { navigate: (path: string) => void }) {
   });
   const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
   return <PullToRefresh onRefresh={() => feed.refetch()}>
-    <section className="feed-overview"><Header title="Nouvelles pépites" subtitle={items.length ? `${items.length} annonce${items.length > 1 ? "s" : ""} dans votre radar` : "Votre radar personnel est actif"} action={<div className="live-pill"><span/>Surveillance active</div>}/><InstallCard/></section>
     <section className="feed-controls" aria-label="Filtres du feed">
       <div className="feed-search-filter"><Icon name="search" size={19}/><select value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select></div>
     </section>
@@ -238,12 +229,13 @@ function FeedPage({ navigate }: { navigate: (path: string) => void }) {
     {feed.isError && <ErrorState message="Le feed n’a pas pu être actualisé." retry={() => void feed.refetch()}/>} 
     {!feed.isLoading && !feed.isError && !items.length && <EmptyState icon="feed" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
     <section className="feed-list">{items.map((item) => <FeedCard key={item.id} item={item} navigate={navigate}/>)}</section>
-    {feed.hasNextPage && <button className="load-more" onClick={() => void feed.fetchNextPage()} disabled={feed.isFetchingNextPage}>{feed.isFetchingNextPage ? "Chargement…" : "Afficher plus"}</button>}
+    {feed.isFetchingNextPage && <CardSkeletons count={1}/>}
+    {feed.hasNextPage && !feed.isFetchingNextPage && <button className="load-more" onClick={() => void feed.fetchNextPage()}>Afficher plus</button>}
   </PullToRefresh>;
 }
 
-function CardSkeletons() {
-  return <section className="feed-list" aria-label="Chargement">{[1, 2].map((id) => <div className="feed-card skeleton-card" key={id}><div className="skeleton image"/><div className="skeleton-lines"><span/><span/><span/></div></div>)}</section>;
+function CardSkeletons({ count = 2 }: { count?: number }) {
+  return <section className="feed-list" aria-label="Chargement" aria-busy="true">{Array.from({ length: count }, (_, id) => <div className="feed-card skeleton-card" key={id}><div className="skeleton image"/><div className="skeleton-lines"><span/><span/><span/></div></div>)}</section>;
 }
 
 function EmptyState({ icon, title, text }: { icon: IconName; title: string; text: string }) {
@@ -408,13 +400,17 @@ function SearchModal() {
         <fieldset><legend>Couleur du radar</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset>
         <label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label>
       </> : <div className="dynamic-filters">
-        {definitions.isLoading && <span className="loader"/>}
+        {definitions.isLoading && <FilterSkeleton/>}
         {definitions.data?.map((definition) => <DynamicFilter key={definition.key} definition={definition} filters={filters} setFilter={setFilter}/>) }
       </div>}
       {mutation.isError && <p className="form-error" role="alert">{mutation.error instanceof Error ? mutation.error.message : "Enregistrement impossible"}</p>}
       <button className="primary-button full modal-submit" disabled={mutation.isPending}>{mutation.isPending ? "Enregistrement…" : editingSearch ? "Mettre à jour le radar" : "Créer le radar"}</button>
     </form>
   </section></div>;
+}
+
+function FilterSkeleton() {
+  return <div className="filter-skeleton" aria-label="Chargement des filtres" aria-busy="true"><span className="skeleton"/><div><i className="skeleton"/><i className="skeleton"/><i className="skeleton"/></div><span className="skeleton short"/><div><i className="skeleton"/><i className="skeleton"/></div></div>;
 }
 
 function DynamicFilter({ definition, filters, setFilter }: { definition: FilterDefinition; filters: SearchFilters; setFilter: (key: string, value: unknown) => void }) {
@@ -458,23 +454,27 @@ function SettingsPage() {
     catch (error) { showToast(error instanceof Error ? error.message : "Test impossible"); }
   };
   return <>
-    <Header title="Réglages" subtitle="Installation, notifications et santé du Guardian"/>
     <section className="settings-section"><h2>Apparence</h2><div className="theme-options" role="group" aria-label="Choisir l’apparence">
+      <button className={theme === "system" ? "selected" : ""} onClick={() => setTheme("system")} aria-pressed={theme === "system"}><span className="theme-preview system"><Icon name="system" size={18}/></span><span><strong>Système</strong><small>Suit automatiquement l’apparence de l’iPhone</small></span>{theme === "system" && <Icon name="check" size={18}/>}</button>
       <button className={theme === "light" ? "selected" : ""} onClick={() => setTheme("light")} aria-pressed={theme === "light"}><span className="theme-preview light"><Icon name="sun" size={18}/></span><span><strong>Clair</strong><small>Fond papier et contrastes doux</small></span>{theme === "light" && <Icon name="check" size={18}/>}</button>
       <button className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")} aria-pressed={theme === "dark"}><span className="theme-preview dark"><Icon name="moon" size={18}/></span><span><strong>Sombre</strong><small>Noir, blanc et gris uniquement</small></span>{theme === "dark" && <Icon name="check" size={18}/>}</button>
     </div></section>
     <section className="settings-section"><h2>Notifications</h2>
-      <div className="setting-card featured"><div className="setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={pushEnabled ? "secondary-button" : "primary-button"} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>
+      {settings.isLoading ? <SettingCardSkeleton/> : <div className="setting-card featured"><div className="setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={pushEnabled ? "secondary-button" : "primary-button"} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>}
       {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône Guardian et revenez ici.</p></div>}
       {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="bell"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
     </section>
-    <section className="settings-section"><h2>Ouverture d’une alerte</h2><div className="choice-cards" role="radiogroup" aria-label="Destination des alertes"><button role="radio" aria-checked={pushDestination === "guardian"} className={pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Dans l’app</strong><span>Fiche Guardian avec photos et détails</span></button><button role="radio" aria-checked={pushDestination === "vinted"} className={pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Dans Safari</strong><span>Ouvrir directement l’annonce Vinted</span></button></div></section>
-    <section className="settings-section"><h2>Santé du service</h2><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></section>
-    <section className="settings-section"><h2>Stockage local</h2><div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div></section>
+    <section className="settings-section"><h2>Ouverture d’une alerte</h2>{settings.isLoading ? <ChoiceCardsSkeleton/> : <div className="choice-cards" role="radiogroup" aria-label="Destination des alertes"><button role="radio" aria-checked={pushDestination === "guardian"} className={pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Dans l’app</strong><span>Fiche Guardian avec photos et détails</span></button><button role="radio" aria-checked={pushDestination === "vinted"} className={pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Dans Safari</strong><span>Ouvrir directement l’annonce Vinted</span></button></div>}</section>
+    <section className="settings-section"><h2>Santé du service</h2>{status.isLoading ? <StatusSkeleton/> : <><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></>}</section>
+    <section className="settings-section"><h2>Stockage local</h2>{settings.isLoading ? <SettingCardSkeleton/> : <div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div>}</section>
     <button className="logout-button" onClick={() => void signOut()}>Verrouiller Guardian et effacer le cache local</button>
     <footer className="app-footer"><span className="app-footer-mark" aria-hidden>G</span><span>PGA Guardian 1.0 · Conçu pour iPhone</span></footer>
   </>;
 }
+
+function SettingCardSkeleton() { return <div className="setting-card skeleton-card setting-card-skeleton" aria-label="Chargement" aria-busy="true"><i className="skeleton"/><div><i className="skeleton"/><i className="skeleton short"/></div><i className="skeleton action"/></div>; }
+function ChoiceCardsSkeleton() { return <div className="choice-cards" aria-label="Chargement" aria-busy="true"><div className="skeleton-card choice-card-skeleton"/><div className="skeleton-card choice-card-skeleton"/></div>; }
+function StatusSkeleton() { return <div className="status-grid status-skeleton" aria-label="Chargement" aria-busy="true">{[0, 1, 2, 3].map((id) => <div key={id}><i className="skeleton"/><i className="skeleton short"/></div>)}</div>; }
 
 function StatusMetric({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div><span>{label}</span><strong className={good ? "good" : ""}>{value}</strong></div>; }
 
@@ -484,11 +484,13 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   useEffect(() => {
     if (item.data && !item.data.isRead) void apiFetch(`/api/items/${id}/read`, { method: "POST", ...jsonBody({ read: true }) }).then(() => void queryClient.invalidateQueries({ queryKey: ["feed"] }));
   }, [item.data, id, queryClient]);
-  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/></div><CardSkeletons/></main>;
+  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/></div><DetailSkeleton/></main>;
   if (!item.data) return <main className="detail-page"><ErrorState message="Cette annonce n’est plus disponible." retry={() => void item.refetch()}/></main>;
   const data = item.data;
   return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{data.condition === "very_good" ? "Très bon" : "Bon"}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
 }
+
+function DetailSkeleton() { return <div className="detail-skeleton" aria-label="Chargement de l’annonce" aria-busy="true"><div className="skeleton image"/><section><i className="skeleton tag"/><i className="skeleton title"/><i className="skeleton price"/><div className="skeleton-facts">{[0, 1, 2, 3].map((id) => <i className="skeleton" key={id}/>)}</div><i className="skeleton description"/><i className="skeleton description short"/></section></div>; }
 
 function OpenRedirect({ id, navigate }: { id: string; navigate: (path: string) => void }) {
   const item = useQuery({ queryKey: ["item", id], queryFn: () => apiFetch<FeedItem>(`/api/items/${id}`) });
