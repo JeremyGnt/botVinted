@@ -1,0 +1,47 @@
+import type { FeedRange, SavedSearch } from "@pga/contracts";
+import { create } from "zustand";
+
+export type AppTab = "feed" | "searches" | "settings";
+
+interface UiState {
+  tab: AppTab;
+  range: FeedRange;
+  searchFilter: string | undefined;
+  searchModalOpen: boolean;
+  editingSearch: SavedSearch | null;
+  toast: string | null;
+  setTab: (tab: AppTab) => void;
+  setRange: (range: FeedRange) => void;
+  setSearchFilter: (id?: string) => void;
+  openSearchModal: (search?: SavedSearch) => void;
+  closeSearchModal: () => void;
+  showToast: (message: string) => void;
+  clearToast: () => void;
+}
+
+const initialQuery = new URLSearchParams(window.location.search);
+const initialTab = ["feed", "searches", "settings"].includes(initialQuery.get("tab") ?? "")
+  ? initialQuery.get("tab") as AppTab
+  : "feed";
+
+export const useUiStore = create<UiState>((set) => ({
+  tab: initialTab,
+  range: "today",
+  searchFilter: initialQuery.get("search") ?? undefined,
+  searchModalOpen: initialQuery.get("create") === "1",
+  editingSearch: null,
+  toast: null,
+  setTab: (tab) => {
+    const url = new URL(window.location.href);
+    url.pathname = "/";
+    url.searchParams.set("tab", tab);
+    window.history.pushState({}, "", url);
+    set({ tab });
+  },
+  setRange: (range) => set({ range }),
+  setSearchFilter: (searchFilter) => set({ searchFilter }),
+  openSearchModal: (editingSearch) => set({ searchModalOpen: true, editingSearch: editingSearch ?? null }),
+  closeSearchModal: () => set({ searchModalOpen: false, editingSearch: null }),
+  showToast: (toast) => set({ toast }),
+  clearToast: () => set({ toast: null })
+}));

@@ -1,0 +1,394 @@
+import {
+  useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode
+} from "react";
+import {
+  useInfiniteQuery, useMutation, useQuery, useQueryClient
+} from "@tanstack/react-query";
+import { useRegisterSW } from "virtual:pwa-register/react";
+import type {
+  CreateSearchInput, FeedItem, FeedPage, FilterDefinition, PublicConfig, SavedSearch, SearchFilters,
+  UserSettings, WorkerStatus
+} from "@pga/contracts";
+import { apiFetch, getPublicConfig, jsonBody } from "./api";
+import { BrandMark } from "./auth";
+import { useAuthStore } from "./auth-store";
+import { disablePush, enablePush, getPushSubscription, isStandalone } from "./pwa";
+import { type AppTab, useUiStore } from "./stores";
+
+type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "shield" | "arrow" | "refresh" | "check" | "trash" | "edit" | "close" | "external" | "offline" | "chevron" | "eye";
+
+function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
+  const paths: Record<IconName, ReactNode> = {
+    feed: <><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></>,
+    search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.08 14H3v-4h.09A1.7 1.7 0 0 0 4.64 9 1.7 1.7 0 0 0 4.3 7.1l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.09A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></>,
+    plus: <path d="M12 5v14M5 12h14"/>, bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
+    shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>, arrow: <><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></>,
+    refresh: <><path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 9m16 6-2 2.5A7 7 0 0 1 5.5 15"/></>,
+    check: <path d="m5 12 4 4L19 6"/>, trash: <><path d="M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 14h10l1-14"/></>,
+    edit: <><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></>, close: <path d="m6 6 12 12M18 6 6 18"/>,
+    external: <><path d="M14 3h7v7M10 14 21 3"/><path d="M21 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h6"/></>,
+    offline: <><path d="m1 1 22 22"/><path d="M16.7 11.3A5 5 0 0 0 8 14.7M5 17a4 4 0 0 0 1 7h11M18.7 18.7A4 4 0 0 0 18 11a7 7 0 0 0-11.8-4.2"/></>,
+    chevron: <path d="m9 18 6-6-6-6"/>, eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>
+  };
+  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{paths[name]}</svg>;
+}
+
+function formatPrice(price: number, currency = "EUR") {
+  return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(price);
+}
+
+function relativeDate(iso: string) {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return "à l’instant";
+  if (seconds < 3600) return `il y a ${Math.floor(seconds / 60)} min`;
+  if (seconds < 86_400) return `il y a ${Math.floor(seconds / 3600)} h`;
+  return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(iso));
+}
+
+function useAppRoute() {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const change = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", change);
+    return () => window.removeEventListener("popstate", change);
+  }, []);
+  const navigate = (next: string) => { window.history.pushState({}, "", next); setPath(new URL(next, window.location.origin).pathname); window.scrollTo(0, 0); };
+  return { path, navigate };
+}
+
+function useRealtimeRefresh() {
+  const client = useAuthStore((state) => state.client);
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!client) return;
+    const channel = client.channel("guardian-feed").on("postgres_changes", { event: "INSERT", schema: "public", table: "search_matches" }, () => {
+      void queryClient.invalidateQueries({ queryKey: ["feed"] });
+      void queryClient.invalidateQueries({ queryKey: ["searches"] });
+    }).subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [client, queryClient]);
+}
+
+function UpdatePrompt() {
+  const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW({ immediate: true });
+  if (!needRefresh) return null;
+  return <div className="update-prompt"><div><strong>Mise à jour prête</strong><span>Guardian vient d’être amélioré.</span></div><button onClick={() => void updateServiceWorker(true)}>Actualiser</button><button className="icon-button" onClick={() => setNeedRefresh(false)}><Icon name="close" /></button></div>;
+}
+
+function Toast() {
+  const toast = useUiStore((state) => state.toast);
+  const clear = useUiStore((state) => state.clearToast);
+  useEffect(() => { if (toast) { const id = setTimeout(clear, 3200); return () => clearTimeout(id); } }, [toast, clear]);
+  return toast ? <div className="toast" role="status"><Icon name="check" size={18}/>{toast}</div> : null;
+}
+
+function Header({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
+  return <header className="app-header"><div><p className="eyebrow">PGA Guardian</p><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action}</header>;
+}
+
+function InstallCard() {
+  if (isStandalone()) return null;
+  return <aside className="install-card"><div className="install-icon"><Icon name="shield" /></div><div><strong>Installez Guardian</strong><p>Dans Safari, touchez Partager puis « Sur l’écran d’accueil » pour activer les notifications en veille.</p></div><span className="share-symbol">⇧</span></aside>;
+}
+
+function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unknown>; children: ReactNode }) {
+  const [distance, setDistance] = useState(0);
+  const startY = useRef(0);
+  const refreshing = useRef(false);
+  const onTouchStart = (event: React.TouchEvent) => { if (window.scrollY <= 0) startY.current = event.touches[0]?.clientY ?? 0; };
+  const onTouchMove = (event: React.TouchEvent) => {
+    if (!startY.current || window.scrollY > 0) return;
+    const delta = Math.max(0, (event.touches[0]?.clientY ?? 0) - startY.current);
+    setDistance(Math.min(86, delta * 0.42));
+  };
+  const onTouchEnd = () => {
+    if (distance > 54 && !refreshing.current) {
+      refreshing.current = true; setDistance(54);
+      void onRefresh().finally(() => { refreshing.current = false; setDistance(0); });
+    } else setDistance(0);
+    startY.current = 0;
+  };
+  return <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+    <div className={`pull-indicator ${distance > 54 ? "ready" : ""}`} style={{ height: distance }}><Icon name="refresh"/></div>{children}
+  </div>;
+}
+
+function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolean }) {
+  const [index, setIndex] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const onScroll = () => {
+    const element = ref.current;
+    if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
+  };
+  return <div className={`carousel-wrap ${large ? "large" : ""}`}>
+    <div className="carousel" ref={ref} onScroll={onScroll}>
+      {item.images.length ? item.images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} decoding="async" />)
+        : <div className="image-fallback"><Icon name="shield" size={42}/></div>}
+    </div>
+    {item.images.length > 1 && <div className="carousel-dots">{item.images.map((_, dot) => <span key={dot} className={dot === index ? "active" : ""}/>)}</div>}
+  </div>;
+}
+
+function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string) => void }) {
+  const queryClient = useQueryClient();
+  const showToast = useUiStore((state) => state.showToast);
+  const [translate, setTranslate] = useState(0);
+  const dragStart = useRef<{ x: number; y: number } | null>(null);
+  const markRead = useMutation({
+    mutationFn: (read: boolean) => apiFetch(`/api/items/${item.id}/read`, { method: "POST", ...jsonBody({ read }) }),
+    onMutate: async (read) => {
+      await queryClient.cancelQueries({ queryKey: ["feed"] });
+      queryClient.setQueriesData<{ pages: FeedPage[] }>({ queryKey: ["feed"] }, (current) => current ? ({ ...current, pages: current.pages.map((page) => ({ ...page, items: page.items.map((candidate) => candidate.id === item.id ? { ...candidate, isRead: read, isNew: read ? false : candidate.isNew } : candidate) })) }) : current);
+    },
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["feed"] })
+  });
+  const onPointerDown = (event: ReactPointerEvent) => {
+    if (event.clientX < 28) return;
+    dragStart.current = { x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onPointerMove = (event: ReactPointerEvent) => {
+    if (!dragStart.current) return;
+    const dx = event.clientX - dragStart.current.x;
+    const dy = event.clientY - dragStart.current.y;
+    if (Math.abs(dy) > Math.abs(dx)) return;
+    setTranslate(Math.max(-112, Math.min(0, dx)));
+  };
+  const onPointerUp = () => {
+    if (translate < -74) {
+      markRead.mutate(true);
+      showToast("Annonce marquée comme vue — touchez l’œil pour annuler");
+    }
+    setTranslate(0); dragStart.current = null;
+  };
+  return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
+    <div className="swipe-action"><Icon name="check"/><span>Vue</span></div>
+    <div className="feed-card-inner" style={{ transform: `translateX(${translate}px)` }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <ImageCarousel item={item}/>
+      <div className="card-content">
+        <div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div>
+        <button className="card-title" onClick={() => navigate(`/items/${item.id}`)}><span>{item.title}</span><Icon name="chevron" size={20}/></button>
+        <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition === "very_good" ? "Très bon état" : "Bon état"].filter(Boolean).join(" · ")}</span></div>
+        <div className="card-actions"><button className="ghost-button" onClick={() => markRead.mutate(!item.isRead)} aria-label={item.isRead ? "Marquer comme non vue" : "Marquer comme vue"}><Icon name="eye" size={19}/>{item.isRead ? "Revoir" : "Marquer vue"}</button><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer">Voir l’article <Icon name="external" size={17}/></a></div>
+      </div>
+    </div>
+  </article>;
+}
+
+function FeedPage({ navigate }: { navigate: (path: string) => void }) {
+  const { range, setRange, searchFilter, setSearchFilter } = useUiStore();
+  const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches") });
+  const feed = useInfiniteQuery({
+    queryKey: ["feed", range, searchFilter],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => apiFetch<FeedPage>(`/api/feed?range=${range}&limit=20${searchFilter ? `&searchId=${encodeURIComponent(searchFilter)}` : ""}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined
+  });
+  const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
+  return <PullToRefresh onRefresh={() => feed.refetch()}>
+    <Header title="Nouvelles pépites" subtitle={items.length ? `${items.length} annonce${items.length > 1 ? "s" : ""} dans votre radar` : "Votre radar personnel est actif"} action={<div className="live-pill"><span/>En veille</div>}/>
+    <InstallCard/>
+    <section className="feed-controls" aria-label="Filtres du feed">
+      <div className="segmented">{(["today", "week", "all"] as const).map((value) => <button key={value} className={range === value ? "active" : ""} onClick={() => setRange(value)}>{value === "today" ? "Aujourd’hui" : value === "week" ? "Cette semaine" : "Tout"}</button>)}</div>
+      <select value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select>
+    </section>
+    {feed.isLoading && <CardSkeletons/>}
+    {feed.isError && <ErrorState message="Le feed n’a pas pu être actualisé." retry={() => void feed.refetch()}/>} 
+    {!feed.isLoading && !feed.isError && !items.length && <EmptyState icon="feed" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
+    <section className="feed-list">{items.map((item) => <FeedCard key={item.id} item={item} navigate={navigate}/>)}</section>
+    {feed.hasNextPage && <button className="load-more" onClick={() => void feed.fetchNextPage()} disabled={feed.isFetchingNextPage}>{feed.isFetchingNextPage ? "Chargement…" : "Afficher plus"}</button>}
+  </PullToRefresh>;
+}
+
+function CardSkeletons() {
+  return <section className="feed-list" aria-label="Chargement">{[1, 2].map((id) => <div className="feed-card skeleton-card" key={id}><div className="skeleton image"/><div className="skeleton-lines"><span/><span/><span/></div></div>)}</section>;
+}
+
+function EmptyState({ icon, title, text }: { icon: IconName; title: string; text: string }) {
+  return <div className="empty-state"><div><Icon name={icon} size={32}/></div><h2>{title}</h2><p>{text}</p></div>;
+}
+
+function ErrorState({ message, retry }: { message: string; retry: () => void }) {
+  return <div className="error-state"><Icon name="offline" size={30}/><div><strong>Connexion interrompue</strong><p>{message} Le contenu déjà chargé reste disponible.</p></div><button onClick={retry}>Réessayer</button></div>;
+}
+
+function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => void }) {
+  const queryClient = useQueryClient();
+  const showToast = useUiStore((state) => state.showToast);
+  const update = useMutation({ mutationFn: (input: Partial<SavedSearch>) => apiFetch<SavedSearch>(`/api/searches/${search.id}`, { method: "PATCH", ...jsonBody(input) }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
+  const run = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}/run`, { method: "POST" }), onSuccess: () => { showToast("Recherche actualisée"); void queryClient.invalidateQueries({ queryKey: ["feed"] }); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
+  const archive = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}`, { method: "DELETE" }), onSuccess: () => { showToast("Recherche archivée"); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
+  const summary = [search.query || "Tous les articles", ...search.filters.brands, ...search.filters.sizes].slice(0, 4).join(" · ");
+  return <article className={`search-card ${search.enabled ? "active" : "inactive"}`}>
+    <div className="search-color" style={{ background: search.color }}/>
+    <div className="search-card-main"><div className="search-card-top"><div><span className={`status-dot ${search.enabled ? "on" : ""}`}/><strong>{search.name}</strong></div><label className="switch"><input type="checkbox" checked={search.enabled} onChange={(event) => update.mutate({ enabled: event.target.checked })}/><span/></label></div>
+      <p>{summary}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
+      <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => run.mutate()} disabled={run.isPending}><Icon name="refresh" size={17}/>{run.isPending ? "Scan…" : "Scanner"}</button><button className="danger" onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
+    </div>
+  </article>;
+}
+
+function SearchesPage() {
+  const openSearchModal = useUiStore((state) => state.openSearchModal);
+  const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches") });
+  const active = searches.data?.filter((search) => search.enabled).length ?? 0;
+  return <>
+    <Header title="Mes recherches" subtitle={`${active} active${active > 1 ? "s" : ""} · surveillance côté serveur`} action={<button className="header-add" onClick={() => openSearchModal()}><Icon name="plus"/>Ajouter</button>}/>
+    <div className="guardian-summary"><div className="guardian-orbit"><Icon name="shield" size={28}/><span/></div><div><strong>{active ? "Surveillance continue" : "Radar en pause"}</strong><p>{active ? "L’iPhone peut dormir : le worker continue sa veille." : "Activez une recherche pour relancer le radar."}</p></div></div>
+    {searches.isLoading && <div className="search-list"><div className="search-card skeleton-card"/><div className="search-card skeleton-card"/></div>}
+    {!searches.isLoading && !searches.data?.length && <EmptyState icon="search" title="Créez votre premier radar" text="Combinez mots-clés, exclusions, marques, tailles et prix."/>}
+    <section className="search-list">{searches.data?.map((search) => <SearchCard key={search.id} search={search} onEdit={() => openSearchModal(search)}/>)}</section>
+  </>;
+}
+
+const emptyFilters: SearchFilters = { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} };
+const colors = ["#54D6B7", "#6FA8FF", "#AA8BFA", "#FF9E72", "#F1C75B", "#EC7E9C"];
+
+function SearchModal() {
+  const { searchModalOpen, editingSearch, closeSearchModal, showToast } = useUiStore();
+  const queryClient = useQueryClient();
+  const definitions = useQuery({ queryKey: ["filter-definitions"], queryFn: () => apiFetch<FilterDefinition[]>("/api/filter-definitions"), enabled: searchModalOpen });
+  const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
+  const [includes, setIncludes] = useState("");
+  const [excludes, setExcludes] = useState("");
+  const [includeMode, setIncludeMode] = useState<"all" | "any">("all");
+  const [color, setColor] = useState(colors[0]!);
+  const [enabled, setEnabled] = useState(true);
+  const [filters, setFilters] = useState<SearchFilters>(emptyFilters);
+  const [section, setSection] = useState<"essentials" | "filters">("essentials");
+  useEffect(() => {
+    if (!searchModalOpen) return;
+    setName(editingSearch?.name ?? ""); setQuery(editingSearch?.query ?? "");
+    setIncludes(editingSearch?.includeTerms.join(", ") ?? ""); setExcludes(editingSearch?.excludeTerms.join(", ") ?? "");
+    setIncludeMode(editingSearch?.includeMode ?? "all"); setColor(editingSearch?.color ?? colors[0]!); setEnabled(editingSearch?.enabled ?? true);
+    setFilters(editingSearch ? structuredClone(editingSearch.filters) : structuredClone(emptyFilters)); setSection("essentials");
+  }, [searchModalOpen, editingSearch]);
+  const mutation = useMutation({
+    mutationFn: (input: CreateSearchInput) => editingSearch
+      ? apiFetch(`/api/searches/${editingSearch.id}`, { method: "PATCH", ...jsonBody(input) })
+      : apiFetch("/api/searches", { method: "POST", ...jsonBody(input) }),
+    onSuccess: () => { showToast(editingSearch ? "Recherche mise à jour" : "Radar créé — baseline en cours"); closeSearchModal(); void queryClient.invalidateQueries({ queryKey: ["searches"] }); },
+  });
+  if (!searchModalOpen) return null;
+  const setFilter = (key: string, value: unknown) => setFilters((current) => ({ ...current, [key]: value }));
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    mutation.mutate({
+      name, query, includeTerms: includes.split(",").map((value) => value.trim()).filter(Boolean), includeMode,
+      excludeTerms: excludes.split(",").map((value) => value.trim()).filter(Boolean), market: "FR", enabled, color, filters
+    });
+  };
+  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
+    <div className="sheet-handle"/><header><button className="icon-button" onClick={closeSearchModal}><Icon name="close"/></button><div><p className="eyebrow">Radar personnel</p><h2>{editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}</h2></div><button className="save-top" form="search-form" type="submit" disabled={mutation.isPending}>Enregistrer</button></header>
+    <div className="modal-tabs"><button className={section === "essentials" ? "active" : ""} onClick={() => setSection("essentials")}>Essentiel</button><button className={section === "filters" ? "active" : ""} onClick={() => setSection("filters")}>Filtres avancés</button></div>
+    <form id="search-form" onSubmit={submit}>
+      {section === "essentials" ? <>
+        <label>Nom du radar<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Salomon XT-6 sous 100 €" minLength={2} maxLength={80} required autoFocus/></label>
+        <label>Recherche principale<div className="input-with-icon"><Icon name="search" size={19}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Mots recherchés"/></div></label>
+        <fieldset><legend>Mots-clés obligatoires</legend><div className="inline-control"><select value={includeMode} onChange={(event) => setIncludeMode(event.target.value as "all" | "any")}><option value="all">Tous</option><option value="any">Au moins un</option></select><input value={includes} onChange={(event) => setIncludes(event.target.value)} placeholder="gore-tex, noir, homme"/></div><small>Séparez les termes par une virgule.</small></fieldset>
+        <label>Exclusions<input value={excludes} onChange={(event) => setExcludes(event.target.value)} placeholder="enfant, abîmé, réplique"/><small>Comparaison sans casse ni accents sur le titre et la description.</small></label>
+        <fieldset><legend>Couleur du radar</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset>
+        <label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label>
+      </> : <div className="dynamic-filters">
+        {definitions.isLoading && <span className="loader"/>}
+        {definitions.data?.map((definition) => <DynamicFilter key={definition.key} definition={definition} filters={filters} setFilter={setFilter}/>) }
+      </div>}
+      {mutation.isError && <p className="form-error" role="alert">{mutation.error instanceof Error ? mutation.error.message : "Enregistrement impossible"}</p>}
+      <button className="primary-button full modal-submit" disabled={mutation.isPending}>{mutation.isPending ? "Enregistrement…" : editingSearch ? "Mettre à jour le radar" : "Créer le radar"}</button>
+    </form>
+  </section></div>;
+}
+
+function DynamicFilter({ definition, filters, setFilter }: { definition: FilterDefinition; filters: SearchFilters; setFilter: (key: string, value: unknown) => void }) {
+  const value = (filters as unknown as Record<string, unknown>)[definition.key];
+  if (definition.type === "multi") {
+    const selected = Array.isArray(value) ? value as string[] : [];
+    return <fieldset><legend>{definition.label}</legend><div className="filter-chips">{definition.options?.map((option) => <button type="button" key={option.value} className={selected.includes(option.value) ? "selected" : ""} onClick={() => setFilter(definition.key, selected.includes(option.value) ? selected.filter((item) => item !== option.value) : [...selected, option.value])}>{option.label}</button>)}</div></fieldset>;
+  }
+  if (definition.type === "single") return <label>{definition.label}<select value={typeof value === "string" ? value : ""} onChange={(event) => setFilter(definition.key, event.target.value || undefined)}><option value="">Tous</option>{definition.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+  if (definition.type === "number") return <label>{definition.label}<div className="price-input"><input type="number" inputMode="decimal" min="0" value={typeof value === "number" ? value : ""} onChange={(event) => setFilter(definition.key, event.target.value ? Number(event.target.value) : undefined)}/><span>{definition.unit}</span></div></label>;
+  return <label>{definition.label}<input value={typeof value === "string" ? value : ""} onChange={(event) => setFilter(definition.key, event.target.value || undefined)}/></label>;
+}
+
+function SettingsPage() {
+  const config = useAuthStore((state) => state.config) as PublicConfig;
+  const signOut = useAuthStore((state) => state.signOut);
+  const showToast = useUiStore((state) => state.showToast);
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ["settings"], queryFn: () => apiFetch<UserSettings>("/api/settings") });
+  const status = useQuery({ queryKey: ["status"], queryFn: () => apiFetch<WorkerStatus>("/api/status"), refetchInterval: 30_000 });
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => { void getPushSubscription().then((subscription) => setPushEnabled(Boolean(subscription))); }, []);
+  const updateSettings = useMutation({ mutationFn: (input: Partial<UserSettings>) => apiFetch<UserSettings>("/api/settings", { method: "PATCH", ...jsonBody(input) }), onSuccess: (data) => { queryClient.setQueryData(["settings"], data); showToast("Préférences enregistrées"); } });
+  const togglePush = async () => {
+    setPushBusy(true);
+    try {
+      if (pushEnabled) { await disablePush(); setPushEnabled(false); showToast("Notifications désactivées"); }
+      else {
+        if (!config.vapidPublicKey) throw new Error("Ajoutez les clés VAPID au serveur avant d’activer le push.");
+        await enablePush(config.vapidPublicKey); setPushEnabled(true); showToast("Notifications activées");
+      }
+    } catch (error) { showToast(error instanceof Error ? error.message : "Activation impossible"); }
+    finally { setPushBusy(false); }
+  };
+  const testPush = async () => {
+    try { await apiFetch("/api/push/test", { method: "POST" }); showToast("Notification de test envoyée"); }
+    catch (error) { showToast(error instanceof Error ? error.message : "Test impossible"); }
+  };
+  return <>
+    <Header title="Réglages" subtitle="Installation, notifications et santé du Guardian"/>
+    {config.demoMode && <div className="demo-banner"><strong>Mode démonstration</strong><span>Les annonces sont simulées. Branchez Supabase et un provider autorisé pour la production.</span></div>}
+    <section className="settings-section"><h2>Notifications</h2>
+      <div className="setting-card featured"><div className="setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={pushEnabled ? "secondary-button" : "primary-button"} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>
+      {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône Guardian et revenez ici.</p></div>}
+      {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="bell"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
+    </section>
+    <section className="settings-section"><h2>Ouverture d’une alerte</h2><div className="choice-cards"><button className={settings.data?.pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Fiche Guardian</strong><span>Contexte, photos et état de lecture</span></button><button className={settings.data?.pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Vinted direct</strong><span>Redirection immédiate vers Safari</span></button></div></section>
+    <section className="settings-section"><h2>Santé du service</h2><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></section>
+    <section className="settings-section"><h2>Stockage local</h2><div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div></section>
+    {!config.demoMode && <button className="logout-button" onClick={() => void signOut()}>Se déconnecter et effacer le cache local</button>}
+    <footer className="app-footer"><img src="/icons/icon-180.png" alt=""/><span>PGA Guardian 1.0 · Conçu pour iPhone</span></footer>
+  </>;
+}
+
+function StatusMetric({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div><span>{label}</span><strong className={good ? "good" : ""}>{value}</strong></div>; }
+
+function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => void }) {
+  const queryClient = useQueryClient();
+  const item = useQuery({ queryKey: ["item", id], queryFn: () => apiFetch<FeedItem>(`/api/items/${id}`) });
+  useEffect(() => {
+    if (item.data && !item.data.isRead) void apiFetch(`/api/items/${id}/read`, { method: "POST", ...jsonBody({ read: true }) }).then(() => void queryClient.invalidateQueries({ queryKey: ["feed"] }));
+  }, [item.data, id, queryClient]);
+  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button onClick={() => history.back()}><Icon name="arrow"/></button><BrandMark compact/></div><CardSkeletons/></main>;
+  if (!item.data) return <main className="detail-page"><ErrorState message="Cette annonce n’est plus disponible." retry={() => void item.refetch()}/></main>;
+  const data = item.data;
+  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }}><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{data.condition === "very_good" ? "Très bon" : "Bon"}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
+}
+
+function OpenRedirect({ id, navigate }: { id: string; navigate: (path: string) => void }) {
+  const item = useQuery({ queryKey: ["item", id], queryFn: () => apiFetch<FeedItem>(`/api/items/${id}`) });
+  useEffect(() => { if (item.data?.url) window.location.replace(item.data.url); }, [item.data]);
+  return <main className="redirect-screen"><BrandMark/><span className="loader"/><h1>Ouverture de l’article…</h1><p>Vous allez être redirigé vers Vinted dans Safari.</p>{item.data && <a className="primary-button" href={item.data.url}>Continuer</a>}{item.isError && <button className="secondary-button" onClick={() => navigate(`/items/${id}`)}>Ouvrir la fiche Guardian</button>}</main>;
+}
+
+function BottomNav() {
+  const { tab, setTab } = useUiStore();
+  const tabs: Array<{ id: AppTab; label: string; icon: IconName }> = [{ id: "feed", label: "Feed", icon: "feed" }, { id: "searches", label: "Recherches", icon: "search" }, { id: "settings", label: "Réglages", icon: "settings" }];
+  return <nav className="bottom-nav" aria-label="Navigation principale">{tabs.map((item) => <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><Icon name={item.icon}/><span>{item.label}</span></button>)}</nav>;
+}
+
+function Shell({ navigate }: { navigate: (path: string) => void }) {
+  const { tab, openSearchModal } = useUiStore();
+  return <div className="app-shell"><main className="app-content">{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Créer une recherche"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+}
+
+export function App() {
+  const { path, navigate } = useAppRoute();
+  useRealtimeRefresh();
+  const itemMatch = path.match(/^\/items\/([^/]+)$/);
+  const openMatch = path.match(/^\/open\/([^/]+)$/);
+  return <><UpdatePrompt/>{itemMatch ? <ItemDetail id={itemMatch[1]!} navigate={navigate}/> : openMatch ? <OpenRedirect id={openMatch[1]!} navigate={navigate}/> : <Shell navigate={navigate}/>}<Toast/></>;
+}

@@ -1,0 +1,13 @@
+import { expect, test } from "@playwright/test";
+
+test("affiche le radar et permet de créer une recherche", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Nouvelles pépites" })).toBeVisible();
+  await page.getByRole("button", { name: "Recherches" }).click();
+  await expect(page.getByRole("heading", { name: "Mes recherches" })).toBeVisible();
+  await page.getByRole("button", { name: "Ajouter" }).click();
+  await page.getByLabel("Nom du radar").fill("Mérinos sous 40 €");
+  await page.getByLabel("Recherche principale").fill("mérinos");
+  await page.getByRole("button", { name: "Créer le radar" }).click();
+  await expect(page.getByText("Mérinos sous 40 €")).toBeVisible();
+});

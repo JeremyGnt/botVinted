@@ -1,0 +1,245 @@
+import { randomUUID } from "node:crypto";
+import type {
+  CatalogItem,
+  CreateSearchInput,
+  FeedItem,
+  FeedPage,
+  PushSubscriptionInput,
+  SavedSearch,
+  UpdateSearchInput,
+  UserSettings,
+  WorkerStatus
+} from "@pga/contracts";
+import { defaultSettings, type NotificationJob, type NotificationPayload, type PersistedItemResult, type PollRecord, type PushSubscriptionRecord, type Repository } from "./repository";
+
+interface Match {
+  ownerId: string;
+  searchId: string;
+  itemId: string;
+  firstSeenAt: string;
+  isNew: boolean;
+  isRead: boolean;
+  baseline: boolean;
+}
+
+interface OutboxJob extends NotificationJob {
+  dedupeKey: string;
+  status: "pending" | "sending" | "sent" | "failed";
+  nextAttemptAt: string;
+  error?: string;
+}
+
+export class MemoryRepository implements Repository {
+  readonly kind = "memory" as const;
+  private searches = new Map<string, SavedSearch>();
+  private items = new Map<string, CatalogItem & { id: string; firstSeenAt: string }>();
+  private matches: Match[] = [];
+  private settings = new Map<string, UserSettings>();
+  private subscriptions = new Map<string, PushSubscriptionRecord>();
+  private outbox = new Map<string, OutboxJob>();
+  private pollRecords: PollRecord[] = [];
+
+  constructor(seed = true) {
+    if (seed) {
+      const now = new Date().toISOString();
+      const seeded: SavedSearch = {
+        id: "demo-search", ownerId: "demo-owner", provider: "mock", name: "Vestes & pépites", query: "",
+        includeTerms: [], includeMode: "all", excludeTerms: ["enfant", "abîmé"], market: "FR", enabled: true,
+        archived: false, color: "#54D6B7",
+        filters: { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} },
+        baselineAt: null, lastPolledAt: null, nextPollAt: now, lastError: null, failureCount: 0,
+        createdAt: now, updatedAt: now
+      };
+      this.searches.set(seeded.id, seeded);
+    }
+  }
+
+  async listSearches(ownerId: string): Promise<SavedSearch[]> {
+    return [...this.searches.values()].filter((s) => s.ownerId === ownerId && !s.archived)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async getSearch(ownerId: string, id: string): Promise<SavedSearch | null> {
+    const search = this.searches.get(id);
+    return search?.ownerId === ownerId ? structuredClone(search) : null;
+  }
+
+  async createSearch(ownerId: string, input: CreateSearchInput): Promise<SavedSearch> {
+    const now = new Date().toISOString();
+    const search: SavedSearch = {
+      ...input, id: randomUUID(), ownerId, provider: "mock", archived: false, baselineAt: null, lastPolledAt: null,
+      nextPollAt: now, lastError: null, failureCount: 0, createdAt: now, updatedAt: now
+    };
+    this.searches.set(search.id, search);
+    return structuredClone(search);
+  }
+
+  async updateSearch(ownerId: string, id: string, input: UpdateSearchInput): Promise<SavedSearch | null> {
+    const current = await this.getSearch(ownerId, id);
+    if (!current) return null;
+    const updated = { ...current, ...input, filters: input.filters ? { ...current.filters, ...input.filters } : current.filters, updatedAt: new Date().toISOString() };
+    if (input.enabled === true && !current.enabled) updated.nextPollAt = new Date().toISOString();
+    this.searches.set(id, updated);
+    return structuredClone(updated);
+  }
+
+  async archiveSearch(ownerId: string, id: string): Promise<boolean> {
+    return Boolean(await this.updateSearch(ownerId, id, { archived: true, enabled: false }));
+  }
+
+  async claimDueSearches(limit: number, pollIntervalSeconds: number): Promise<SavedSearch[]> {
+    const now = Date.now();
+    const due = [...this.searches.values()].filter((s) => s.enabled && !s.archived && new Date(s.nextPollAt).getTime() <= now).slice(0, limit);
+    for (const search of due) {
+      search.nextPollAt = new Date(now + pollIntervalSeconds * 1000).toISOString();
+      this.searches.set(search.id, search);
+    }
+    return structuredClone(due);
+  }
+
+  async persistProviderItems(search: SavedSearch, providerItems: CatalogItem[], baseline: boolean): Promise<PersistedItemResult[]> {
+    const results: PersistedItemResult[] = [];
+    const now = new Date().toISOString();
+    for (const providerItem of providerItems) {
+      let item = [...this.items.values()].find((candidate) => candidate.provider === providerItem.provider && candidate.market === providerItem.market && candidate.externalId === providerItem.externalId);
+      if (!item) {
+        item = { ...providerItem, id: randomUUID(), firstSeenAt: now };
+        this.items.set(item.id, item);
+      }
+      const existing = this.matches.find((match) => match.searchId === search.id && match.itemId === item!.id);
+      const qualifiesAsNew = !baseline && !existing && Boolean(search.baselineAt) && new Date(item.publishedAt).getTime() >= new Date(search.baselineAt!).getTime() - 120_000;
+      if (!existing) {
+        this.matches.push({ ownerId: search.ownerId, searchId: search.id, itemId: item.id, firstSeenAt: now, isNew: qualifiesAsNew, isRead: baseline, baseline });
+      }
+      results.push({ item: structuredClone(item), isNew: qualifiesAsNew });
+    }
+    return results;
+  }
+
+  async markPollSuccess(search: SavedSearch, record: PollRecord, pollIntervalSeconds: number, baselineAt?: string): Promise<void> {
+    const current = this.searches.get(search.id);
+    if (current) {
+      current.lastPolledAt = record.completedAt;
+      current.nextPollAt = new Date(Date.now() + pollIntervalSeconds * 1000 + Math.round(Math.random() * 5_000)).toISOString();
+      current.lastError = null;
+      current.failureCount = 0;
+      current.baselineAt = baselineAt ?? current.baselineAt;
+      current.updatedAt = record.completedAt;
+      this.searches.set(current.id, current);
+    }
+    this.pollRecords.push(record);
+  }
+
+  async markPollFailure(search: SavedSearch, record: PollRecord): Promise<void> {
+    const current = this.searches.get(search.id);
+    if (current) {
+      current.failureCount += 1;
+      current.lastError = record.error ?? "Erreur inconnue";
+      const backoffMinutes = Math.min(15, 2 ** Math.min(4, current.failureCount - 1));
+      current.nextPollAt = new Date(Date.now() + backoffMinutes * 60_000).toISOString();
+      this.searches.set(current.id, current);
+    }
+    this.pollRecords.push(record);
+  }
+
+  private aggregateFeed(ownerId: string, searchId?: string): FeedItem[] {
+    const relevant = this.matches.filter((m) => m.ownerId === ownerId && (!searchId || m.searchId === searchId));
+    const grouped = new Map<string, Match[]>();
+    for (const match of relevant) grouped.set(match.itemId, [...(grouped.get(match.itemId) ?? []), match]);
+    return [...grouped.entries()].flatMap(([itemId, itemMatches]) => {
+      const item = this.items.get(itemId);
+      if (!item) return [];
+      const searches = itemMatches.flatMap((match) => {
+        const search = this.searches.get(match.searchId);
+        return search ? [{ id: search.id, name: search.name, color: search.color }] : [];
+      });
+      return [{ ...structuredClone(item), isRead: itemMatches.every((m) => m.isRead), isNew: itemMatches.some((m) => m.isNew), searches }];
+    }).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  }
+
+  async getFeed(ownerId: string, options: { range: string; searchId?: string; cursor?: string; limit: number }): Promise<FeedPage> {
+    let items = this.aggregateFeed(ownerId, options.searchId);
+    const now = new Date();
+    if (options.range === "today") items = items.filter((item) => new Date(item.publishedAt).toDateString() === now.toDateString());
+    if (options.range === "week") items = items.filter((item) => new Date(item.publishedAt).getTime() >= now.getTime() - 7 * 86_400_000);
+    if (options.cursor) items = items.filter((item) => item.publishedAt < options.cursor!);
+    const pageItems = items.slice(0, options.limit);
+    return { items: pageItems, nextCursor: items.length > options.limit ? pageItems.at(-1)?.publishedAt ?? null : null };
+  }
+
+  async getFeedItem(ownerId: string, itemId: string): Promise<FeedItem | null> {
+    return this.aggregateFeed(ownerId).find((item) => item.id === itemId) ?? null;
+  }
+
+  async markItemRead(ownerId: string, itemId: string, read: boolean): Promise<boolean> {
+    let found = false;
+    this.matches = this.matches.map((match) => match.ownerId === ownerId && match.itemId === itemId ? (found = true, { ...match, isRead: read, isNew: read ? false : match.isNew }) : match);
+    return found;
+  }
+
+  async getSettings(ownerId: string): Promise<UserSettings> {
+    return structuredClone(this.settings.get(ownerId) ?? defaultSettings(ownerId));
+  }
+
+  async updateSettings(ownerId: string, input: Partial<UserSettings>): Promise<UserSettings> {
+    const updated = { ...(await this.getSettings(ownerId)), ...input, ownerId };
+    this.settings.set(ownerId, updated);
+    return structuredClone(updated);
+  }
+
+  async savePushSubscription(ownerId: string, subscription: PushSubscriptionInput): Promise<void> {
+    this.subscriptions.set(subscription.endpoint, { ...subscription, id: randomUUID(), ownerId });
+  }
+
+  async deletePushSubscription(ownerId: string, endpoint: string): Promise<void> {
+    const subscription = this.subscriptions.get(endpoint);
+    if (subscription?.ownerId === ownerId) this.subscriptions.delete(endpoint);
+  }
+
+  async listPushSubscriptions(ownerId: string): Promise<PushSubscriptionRecord[]> {
+    return [...this.subscriptions.values()].filter((subscription) => subscription.ownerId === ownerId);
+  }
+
+  async enqueueNotification(ownerId: string, dedupeKey: string, payload: NotificationPayload): Promise<void> {
+    if ([...this.outbox.values()].some((job) => job.dedupeKey === dedupeKey)) return;
+    const id = randomUUID();
+    this.outbox.set(id, { id, ownerId, dedupeKey, payload, attempts: 0, status: "pending", nextAttemptAt: new Date().toISOString() });
+  }
+
+  async claimNotifications(limit: number): Promise<NotificationJob[]> {
+    const jobs = [...this.outbox.values()].filter((job) => job.status === "pending" && job.nextAttemptAt <= new Date().toISOString()).slice(0, limit);
+    jobs.forEach((job) => { job.status = "sending"; job.attempts += 1; });
+    return structuredClone(jobs);
+  }
+
+  async completeNotification(id: string): Promise<void> {
+    const job = this.outbox.get(id);
+    if (job) job.status = "sent";
+  }
+
+  async failNotification(id: string, terminal: boolean, error: string): Promise<void> {
+    const job = this.outbox.get(id);
+    if (!job) return;
+    job.error = error;
+    job.status = terminal || job.attempts >= 5 ? "failed" : "pending";
+    job.nextAttemptAt = new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString();
+  }
+
+  async getWorkerStatus(provider: WorkerStatus["provider"], lastTickAt: string | null): Promise<WorkerStatus> {
+    const latencies = this.pollRecords.filter((r) => r.success).map((r) => r.latencyMs).sort((a, b) => a - b);
+    const percentile = (p: number) => latencies.length ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * p))] ?? null : null;
+    return {
+      running: true, provider, lastTickAt,
+      activeSearches: [...this.searches.values()].filter((s) => s.enabled && !s.archived).length,
+      outboxPending: [...this.outbox.values()].filter((j) => j.status === "pending" || j.status === "sending").length,
+      latencyP50Ms: percentile(0.5), latencyP95Ms: percentile(0.95)
+    };
+  }
+
+  async cleanup(retentionDays: number): Promise<void> {
+    const cutoff = Date.now() - retentionDays * 86_400_000;
+    const expired = [...this.items.values()].filter((item) => new Date(item.firstSeenAt).getTime() < cutoff).map((item) => item.id);
+    expired.forEach((id) => this.items.delete(id));
+    this.matches = this.matches.filter((match) => !expired.includes(match.itemId));
+  }
+}

@@ -1,0 +1,85 @@
+/// <reference lib="webworker" />
+import { clientsClaim } from "workbox-core";
+import { ExpirationPlugin } from "workbox-expiration";
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
+import { NavigationRoute, registerRoute } from "workbox-routing";
+import { CacheFirst, NetworkFirst, StaleWhileRevalidate } from "workbox-strategies";
+import { CacheableResponsePlugin } from "workbox-cacheable-response";
+
+declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<unknown> };
+
+clientsClaim();
+cleanupOutdatedCaches();
+precacheAndRoute(self.__WB_MANIFEST);
+
+registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html"), { denylist: [/^\/api\//, /^\/health\//] }));
+
+registerRoute(
+  ({ request, url }) => request.method === "GET" && (url.pathname.startsWith("/api/feed") || url.pathname.startsWith("/api/items/")),
+  new NetworkFirst({
+    cacheName: "pga-private-feed-v1",
+    networkTimeoutSeconds: 4,
+    plugins: [
+      new CacheableResponsePlugin({ statuses: [0, 200] }),
+      new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 7 * 86_400, purgeOnQuotaError: true })
+    ]
+  })
+);
+
+registerRoute(
+  ({ request }) => request.destination === "image",
+  new StaleWhileRevalidate({
+    cacheName: "pga-images-v1",
+    plugins: [
+      new CacheableResponsePlugin({ statuses: [0, 200] }),
+      new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 90 * 86_400, purgeOnQuotaError: true })
+    ]
+  })
+);
+
+registerRoute(
+  ({ url }) => url.pathname.startsWith("/icons/") || url.pathname.startsWith("/splash/"),
+  new CacheFirst({ cacheName: "pga-brand-assets-v1", plugins: [new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 365 * 86_400 })] })
+);
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") void self.skipWaiting();
+});
+
+self.addEventListener("push", (event: PushEvent) => {
+  let raw: Record<string, any> = {};
+  try { raw = event.data?.json() ?? {}; } catch { raw = { notification: { title: "PGA Guardian", body: event.data?.text() ?? "Nouvelle annonce détectée" } }; }
+  const notification = raw.notification ?? raw;
+  const title = notification.title || "PGA Guardian";
+  const navigate = notification.navigate || notification.data?.navigate || "/";
+  const badgeCount = Number(notification.app_badge || 1);
+  const options: NotificationOptions & { image?: string; actions?: Array<{ action: string; title: string }> } = {
+    body: notification.body,
+    icon: notification.icon || "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    image: notification.image,
+    tag: notification.tag,
+    renotify: Boolean(notification.tag),
+    data: { ...(notification.data ?? {}), navigate },
+    actions: [{ action: "view", title: "Voir l’article" }]
+  };
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, options),
+    "setAppBadge" in self.navigator ? (self.navigator as unknown as { setAppBadge: (count: number) => Promise<void> }).setAppBadge(badgeCount) : Promise.resolve()
+  ]));
+});
+
+self.addEventListener("notificationclick", (event: NotificationEvent) => {
+  event.notification.close();
+  const navigate = new URL(event.notification.data?.navigate || "/", self.location.origin).toString();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const sameOrigin = windows.find((client) => new URL(client.url).origin === self.location.origin) as WindowClient | undefined;
+    if (sameOrigin) {
+      await sameOrigin.navigate(navigate);
+      await sameOrigin.focus();
+      return;
+    }
+    await self.clients.openWindow(navigate);
+  })());
+});
