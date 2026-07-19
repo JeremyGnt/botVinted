@@ -559,6 +559,7 @@ function SearchModal() {
   };
   const currentStep = searchWizardSteps[stepIndex]!;
   const isNameStep = currentStep.id === "name";
+  const titleInHeader = isNameStep || currentStep.id === "category";
   const headerBackLabel = (() => {
     if (currentStep.id === "category" && categoryParentId) {
       return browseTrail.length > 1 ? browseTrail.at(-2)?.label : "Catégories";
@@ -617,9 +618,10 @@ function SearchModal() {
     }
   };
   return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"} style={visibleViewportHeight ? { "--wizard-viewport-height": `${visibleViewportHeight}px` } as React.CSSProperties : undefined} onPointerDown={onWizardPointerDown} onPointerMove={onWizardPointerMove} onPointerUp={onWizardPointerUp} onPointerCancel={() => { wizardSwipe.current = null; }}>
-    <header><button className={`icon-button ${isNameStep ? "wizard-close-top" : "wizard-back-top"}`} onClick={goBack} aria-label={isNameStep ? "Fermer" : `Retour vers ${headerBackLabel}`}>{isNameStep ? <Icon name="close"/> : <><Icon name="arrow"/><span>{headerBackLabel}</span></>}</button><h2>{currentStep.title}</h2></header>
-    <div className="wizard-progress" aria-hidden>{searchWizardSteps.map((step, index) => <i key={step.id} className={index <= stepIndex ? "active" : ""}/>)}</div>
-    <form id="search-form" className={`wizard-form ${currentStep.description ? "" : "no-description"}`} onSubmit={submit}>
+    <header><button className={`icon-button ${isNameStep ? "wizard-close-top" : "wizard-back-top"}`} onClick={goBack} aria-label={isNameStep ? "Fermer" : `Retour vers ${headerBackLabel}`}>{isNameStep ? <Icon name="close"/> : <><Icon name="arrow"/><span>{headerBackLabel}</span></>}</button>{titleInHeader && <h2>{currentStep.title}</h2>}</header>
+    <div className="wizard-progress" aria-hidden><i style={{ "--wizard-progress": `${((stepIndex + 1) / searchWizardSteps.length) * 100}%` } as React.CSSProperties}/></div>
+    <form id="search-form" className={`wizard-form ${currentStep.description ? "" : "no-description"} ${titleInHeader ? "" : "has-content-title"}`} onSubmit={submit}>
+      {!titleInHeader && <h2 className="wizard-step-title">{currentStep.title}</h2>}
       {currentStep.description && <p className="wizard-description">{currentStep.description}</p>}
       <div className="wizard-content">{renderStep()}</div>
       {(stepError || mutation.isError) && <p className="form-error" role="alert">{stepError || (mutation.error instanceof Error ? mutation.error.message : "Enregistrement impossible")}</p>}
