@@ -217,6 +217,15 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
 
 function FeedPage({ navigate }: { navigate: (path: string) => void }) {
   const { searchFilter, setSearchFilter } = useUiStore();
+  const searchFilterRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    const releaseSelectFocus = (event: PointerEvent) => {
+      const select = searchFilterRef.current;
+      if (select && document.activeElement === select && event.target !== select) select.blur();
+    };
+    document.addEventListener("pointerdown", releaseSelectFocus, true);
+    return () => document.removeEventListener("pointerdown", releaseSelectFocus, true);
+  }, []);
   const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
   const feed = useInfiniteQuery({
     queryKey: ["feed", searchFilter],
@@ -228,11 +237,11 @@ function FeedPage({ navigate }: { navigate: (path: string) => void }) {
   const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
   return <PullToRefresh onRefresh={() => feed.refetch()}>
     <section className="feed-controls" aria-label="Filtres du feed">
-      <div className="feed-search-filter"><Icon name="search" size={19}/><select value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select></div>
+      <div className="feed-search-filter"><Icon name="search" size={19}/><select ref={searchFilterRef} value={searchFilter ?? ""} onChange={(event) => setSearchFilter(event.target.value || undefined)} aria-label="Filtrer par recherche"><option value="">Toutes les recherches</option>{searches.data?.filter((search) => search.enabled).map((search) => <option key={search.id} value={search.id}>{search.name}</option>)}</select></div>
     </section>
     {feed.isLoading && <CardSkeletons/>}
     {feed.isError && <ErrorState message="Le feed n’a pas pu être actualisé." retry={() => void feed.refetch()}/>} 
-    {!feed.isLoading && !feed.isError && !items.length && <EmptyState variant="feed" icon="feed" eyebrow="À l’écoute" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
+    {!feed.isLoading && !feed.isError && !items.length && <EmptyState variant="feed" icon="feed" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
     <section className="feed-list">{items.map((item) => <FeedCard key={item.id} item={item} navigate={navigate}/>)}</section>
     {feed.isFetchingNextPage && <CardSkeletons count={1}/>}
     {feed.hasNextPage && !feed.isFetchingNextPage && <button className="load-more" onClick={() => void feed.fetchNextPage()}>Afficher plus</button>}
@@ -243,20 +252,16 @@ function CardSkeletons({ count = 2 }: { count?: number }) {
   return <section className="feed-list" aria-label="Chargement" aria-busy="true">{Array.from({ length: count }, (_, id) => <div className="feed-card skeleton-card" key={id}><div className="skeleton image"/><div className="skeleton-lines"><span/><span/><span/></div></div>)}</section>;
 }
 
-function EmptyState({ variant, icon, eyebrow, title, text, action }: {
+function EmptyState({ variant, icon, title, text }: {
   variant: "feed" | "searches";
   icon: IconName;
-  eyebrow: string;
   title: string;
   text: string;
-  action?: ReactNode;
 }) {
   return <section className={`empty-state empty-state--${variant}`} aria-labelledby={`${variant}-empty-title`}>
     <div className="empty-state-icon"><Icon name={icon} size={30}/></div>
-    <p className="empty-state-eyebrow">{eyebrow}</p>
     <h2 id={`${variant}-empty-title`}>{title}</h2>
     <p className="empty-state-copy">{text}</p>
-    {action && <div className="empty-state-action">{action}</div>}
   </section>;
 }
 
@@ -287,10 +292,8 @@ function SearchesPage() {
     {!searches.isLoading && !searches.data?.length && <EmptyState
       variant="searches"
       icon="search"
-      eyebrow="Vos recherches"
       title="Créez votre premier radar"
       text="Reprenez les filtres essentiels de Vinted : catégorie, marque, taille, état et prix."
-      action={<button type="button" className="primary-button empty-state-button" onClick={() => openSearchModal()}><Icon name="plus" size={18}/>Créer un radar</button>}
     />}
     <section className="search-list">{searches.data?.map((search) => <SearchCard key={search.id} search={search} onEdit={() => openSearchModal(search)}/>)}</section>
   </>;
