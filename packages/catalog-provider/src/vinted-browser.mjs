@@ -10,6 +10,7 @@ chromium.use(StealthPlugin());
 
 let browserPromise;
 let contextPromise;
+let apiPagePromise;
 let closing = false;
 
 async function browser() {
@@ -37,6 +38,93 @@ async function context() {
     });
   }
   return contextPromise;
+}
+
+async function apiPage(navigationTimeoutMs = 25_000) {
+  if (!apiPagePromise) {
+    apiPagePromise = (async () => {
+      const page = await (await context()).newPage();
+      const response = await page.goto(`${VINTED_ORIGIN}/catalog?search_text=`, {
+        waitUntil: "domcontentloaded",
+        timeout: navigationTimeoutMs
+      });
+      if (!response || response.status() >= 400) {
+        await page.close().catch(() => undefined);
+        throw new Error(`Vinted a répondu avec le statut HTTP ${response?.status() ?? "inconnu"}`);
+      }
+      const challengeText = `${await page.title()} ${await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "")}`;
+      if (/captcha|vérifions que vous êtes humain|verify you are human|access denied/i.test(challengeText)) {
+        await page.close().catch(() => undefined);
+        throw new Error("Vinted demande une vérification humaine ; aucun contournement CAPTCHA n’est exécuté");
+      }
+      return page;
+    })().catch((error) => {
+      apiPagePromise = undefined;
+      throw error;
+    });
+  }
+  return apiPagePromise;
+}
+
+async function apiGet(path, navigationTimeoutMs = 25_000) {
+  const allowed = path.startsWith("/api/v2/catalog/initializers?") || path === "/api/v2/size_groups" || path === "/api/v2/colors" || path.startsWith("/api/v2/brands?keyword=");
+  if (!allowed) throw new Error("Endpoint Vinted non autorisé");
+  const page = await apiPage(navigationTimeoutMs);
+  return page.evaluate(async (apiPath) => {
+    const response = await fetch(apiPath, {
+      credentials: "include",
+      headers: { Accept: "application/json, text/plain, */*", "X-Requested-With": "XMLHttpRequest" }
+    });
+    if (!response.ok) throw new Error(`Vinted API a répondu avec le statut HTTP ${response.status}`);
+    return response.json();
+  }, path);
+}
+
+async function filters(payload) {
+  const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
+  const [initializers, sizeGroups, colors] = await Promise.all([
+    apiGet("/api/v2/catalog/initializers?search_text=&supported_display_types=list%2Clist_search%2Cgrid%2Chybrid_price", navigationTimeoutMs).catch((error) => { throw new Error(`catalog/initializers : ${error.message}`); }),
+    apiGet("/api/v2/size_groups", navigationTimeoutMs).catch((error) => { throw new Error(`size_groups : ${error.message}`); }),
+    apiGet("/api/v2/colors", navigationTimeoutMs).catch((error) => { throw new Error(`colors : ${error.message}`); })
+  ]);
+  return { initializers, sizeGroups, colors };
+}
+
+async function brands(payload) {
+  const keyword = String(payload.keyword ?? "").trim();
+  if (!keyword || keyword.length > 80) return { brands: [] };
+  const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
+  return apiGet(`/api/v2/brands?keyword=${encodeURIComponent(keyword)}`, navigationTimeoutMs);
+}
+
+async function apiPaths(payload) {
+  const page = await apiPage(Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000));
+  const category = page.getByText(/^Catégorie$/i).first();
+  if (await category.isVisible().catch(() => false)) await category.click().catch(() => undefined);
+  await page.waitForTimeout(2_000);
+  return page.evaluate(async () => {
+    const scripts = [...document.scripts].map((script) => ({
+      id: script.id,
+      type: script.type,
+      src: script.src,
+      length: script.textContent?.length ?? 0,
+      hasCatalogs: script.textContent?.includes('"catalogs"') ?? false,
+      hasDynamicFilters: script.textContent?.includes('"dynamicFilters"') ?? false
+    }));
+    const bundleMatches = (await Promise.all(scripts.filter((script) => script.src).map(async (script) => {
+      const source = await fetch(script.src).then((response) => response.text()).catch(() => "");
+      const terms = ["initializers", "size_groups", "/api/v2/colors", "/api/v2/brands"].filter((term) => source.includes(term));
+      return terms.length ? { src: script.src, terms } : null;
+    }))).filter(Boolean);
+    return {
+      urls: performance.getEntriesByType("resource").map((entry) => entry.name).filter((url) => url.includes("/api/")),
+      apiStrings: [...new Set([...document.scripts].flatMap((script) => script.textContent?.match(/\/api\/v\d+\/[A-Za-z0-9_/?=&${}.:-]+/g) ?? []))].sort(),
+      dialogs: [...document.querySelectorAll('[role="dialog"]')].map((dialog) => dialog.textContent?.trim()).filter(Boolean),
+      bodyText: document.body.innerText.slice(0, 20_000),
+      scripts: scripts.filter((script) => script.length > 0 || script.src),
+      bundleMatches
+    };
+  });
 }
 
 async function collect(payload) {
@@ -173,6 +261,9 @@ lines.on("line", async (line) => {
     let result;
     if (command.type === "health") result = { connected: (await browser()).isConnected() };
     else if (command.type === "collect") result = await collect(command.payload ?? {});
+    else if (command.type === "filters") result = await filters(command.payload ?? {});
+    else if (command.type === "brands") result = await brands(command.payload ?? {});
+    else if (command.type === "api-paths") result = await apiPaths(command.payload ?? {});
     else if (command.type === "close") result = await close();
     else throw new Error(`Commande navigateur inconnue : ${command.type}`);
     respond({ id: command.id, ok: true, result });

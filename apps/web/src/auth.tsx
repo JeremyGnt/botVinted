@@ -5,7 +5,7 @@ import { useAuthStore } from "./auth-store";
 function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`brand-mark ${compact ? "compact" : ""}`} aria-label="VintBot">
-      <span className="brand-glyph" aria-hidden>V</span>
+      <img src="/icons/vintbot-192.png" alt="" width="192" height="192" />
       <div><strong>VintBot</strong><span>Veille Vinted</span></div>
     </div>
   );
@@ -17,40 +17,47 @@ function Login() {
   const [visible, setVisible] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void unlock(code);
+    void unlock(code.trim());
   };
   return (
     <main className="auth-screen">
       <section className="auth-card">
-        <BrandMark />
-        <div className="auth-copy">
-          <p className="eyebrow">Accès propriétaire</p>
-          <h1>Bienvenue dans VintBot.</h1>
-          <p>Saisissez votre code une seule fois. Cet iPhone restera connecté pendant six mois, sans email ni mot de passe.</p>
-        </div>
+        <header className="auth-header">
+          <img className="auth-logo" src="/icons/vintbot-192.png" alt="" width="192" height="192" />
+          <h1>Bienvenue sur VintBot</h1>
+          <p>Entrez votre code PGA pour accéder à vos recherches.</p>
+        </header>
         <form onSubmit={submit}>
-          <label>Code d’accès
+          <label>Code d’accès PGA
             <div className="access-code-field">
               <input
                 type={visible ? "text" : "password"}
                 autoComplete="current-password"
                 autoCapitalize="characters"
+                autoCorrect="off"
+                enterKeyHint="go"
                 spellCheck={false}
                 minLength={12}
                 maxLength={128}
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
                 placeholder="PGA-••••-••••-••••"
+                aria-describedby="code-help"
+                aria-invalid={Boolean(error)}
                 required
                 autoFocus
               />
               <button type="button" onClick={() => setVisible((current) => !current)} aria-label={visible ? "Masquer le code" : "Afficher le code"}>{visible ? "Masquer" : "Afficher"}</button>
             </div>
+            <small id="code-help">Le code commence par PGA et vous a été fourni lors de la configuration.</small>
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button full" disabled={loading}>{loading ? "Ouverture…" : "Ouvrir VintBot"}</button>
+          <button className="primary-button full auth-submit" disabled={loading || code.trim().length < 12} aria-busy={loading}>
+            {loading && <span className="button-loader" aria-hidden />}
+            {loading ? "Connexion…" : "Continuer"}
+          </button>
         </form>
-        <p className="privacy-note">Le code n’est jamais stocké dans la PWA. La session est protégée par un cookie sécurisé et inaccessible au JavaScript.</p>
+        <p className="privacy-note">Votre code n’est jamais enregistré sur cet appareil.</p>
       </section>
     </main>
   );
@@ -58,16 +65,26 @@ function Login() {
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const { initialized, authenticated, initialize } = useAuthStore();
+  const [minimumSplashElapsed, setMinimumSplashElapsed] = useState(false);
   useEffect(() => {
     let active = true;
+    const splashTimer = window.setTimeout(() => setMinimumSplashElapsed(true), 550);
     void getPublicConfig()
       .then((config) => active ? initialize(config) : undefined)
       .catch(() => {
-        if (active) useAuthStore.setState({ initialized: true, authenticated: false, error: "VintBot démarre encore. Touchez Ouvrir VintBot pour réessayer." });
+        if (active) useAuthStore.setState({ initialized: true, authenticated: false, error: "VintBot démarre encore. Touchez Continuer pour réessayer." });
       });
-    return () => { active = false; };
+    return () => { active = false; window.clearTimeout(splashTimer); };
   }, [initialize]);
-  if (!initialized) return <main className="splash-loader"><BrandMark /><span className="loader" /></main>;
+  if (!initialized || !minimumSplashElapsed) return (
+    <main className="splash-loader" aria-label="Chargement de VintBot">
+      <div className="splash-brand">
+        <img src="/icons/vintbot-192.png" alt="" width="192" height="192" />
+        <strong>VintBot</strong>
+      </div>
+      <span className="loader" aria-hidden />
+    </main>
+  );
   if (!authenticated) return <Login />;
   return children;
 }

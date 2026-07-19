@@ -490,7 +490,7 @@ function SettingsPage() {
     <section className="settings-section"><h2>Santé du service</h2>{status.isLoading ? <StatusSkeleton/> : <><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></>}</section>
     <section className="settings-section"><h2>Stockage local</h2>{settings.isLoading ? <SettingCardSkeleton/> : <div className="settings-action static"><span><Icon name="offline"/><div><strong>Feed hors ligne</strong><small>{settings.data?.offlineItemLimit ?? 500} annonces · rétention serveur {settings.data?.feedRetentionDays ?? 90} jours</small></div></span><Icon name="check"/></div>}</section>
     <button className="logout-button" onClick={() => void signOut()}>Verrouiller VintBot et effacer le cache local</button>
-    <footer className="app-footer"><span className="app-footer-mark" aria-hidden>V</span><span>VintBot 1.0 · Conçu pour iPhone</span></footer>
+    <footer className="app-footer"><img src="/icons/vintbot-192.png" alt="" width="192" height="192"/><span>VintBot 1.0 · Conçu pour iPhone</span></footer>
   </>;
 }
 
