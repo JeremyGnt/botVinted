@@ -394,6 +394,7 @@ function SearchModal() {
   const [categoryParentId, setCategoryParentId] = useState<string>();
   const [brandSearch, setBrandSearch] = useState("");
   const [debouncedBrandSearch, setDebouncedBrandSearch] = useState("");
+  const [colorSearch, setColorSearch] = useState("");
   const [categoryLabel, setCategoryLabel] = useState("");
   const [brandLabels, setBrandLabels] = useState<Record<string, string>>({});
   const [sizeLabels, setSizeLabels] = useState<Record<string, string>>({});
@@ -422,7 +423,7 @@ function SearchModal() {
     setFilters(editingSearch ? structuredClone(editingSearch.filters) : structuredClone(emptyFilters));
     setCategoryLabel(typeof metadata.categoryLabel === "string" ? metadata.categoryLabel : "");
     setBrandLabels(stringMap(metadata.brandLabels)); setSizeLabels(stringMap(metadata.sizeLabels)); setColorLabels(stringMap(metadata.colorLabels));
-    setStepIndex(0); setStepError(""); setCategoryParentId(undefined); setBrandSearch(""); setDebouncedBrandSearch("");
+    setStepIndex(0); setStepError(""); setCategoryParentId(undefined); setBrandSearch(""); setDebouncedBrandSearch(""); setColorSearch("");
     keepNameKeyboardOpen.current = true;
     keyboardWasOpen.current = false;
   }, [searchModalOpen, editingSearch]);
@@ -472,7 +473,17 @@ function SearchModal() {
     onSuccess: () => { showToast(editingSearch ? "Recherche mise à jour" : "Radar créé — baseline en cours"); closeSearchModal(); void queryClient.invalidateQueries({ queryKey: ["searches"] }); },
   });
   if (!searchModalOpen) return null;
+  const clearCategory = () => {
+    setFilters((current) => ({ ...current, category: undefined, sizes: [] }));
+    setCategoryLabel("");
+    setSizeLabels({});
+    setStepError("");
+  };
   const selectCategory = (category: VintedCategoryOption) => {
+    if (filters.category === category.value) {
+      clearCategory();
+      return;
+    }
     if (filters.category !== category.value) setSizeLabels({});
     setFilters((current) => ({ ...current, category: category.value, sizes: current.category === category.value ? current.sizes : [] }));
     setCategoryLabel(category.path.join(" › "));
@@ -581,7 +592,7 @@ function SearchModal() {
               {visibleCategories.map((category) => {
                 const isMainCategory = !categoryParentId && category.label === selectedMainCategory;
                 const isSelected = filters.category === category.value || isMainCategory;
-                return <button type="button" key={category.value} className={isSelected ? "selected" : ""} disabled={allCategorySelected || (mainCategoryLocked && !isMainCategory)} onClick={() => category.hasChildren ? setCategoryParentId(category.value) : selectCategory(category)}><span>{category.label}</span>{category.hasChildren ? <Icon name="chevron" size={18}/> : isSelected ? <Icon name="check" size={18}/> : null}</button>;
+                return <button type="button" key={category.value} className={isSelected ? "selected" : ""} disabled={allCategorySelected || (mainCategoryLocked && !isMainCategory)} onClick={() => isSelected ? clearCategory() : category.hasChildren ? setCategoryParentId(category.value) : selectCategory(category)}><span>{category.label}</span>{category.hasChildren ? <Icon name="chevron" size={18}/> : isSelected ? <Icon name="check" size={18}/> : null}</button>;
               })}
             </div>
           </>}
@@ -590,19 +601,30 @@ function SearchModal() {
       case "sizes":
         return <div className="sizes-step">{sizeGroup?.description && <p className="size-group-label">{sizeGroup.description}</p>}<div className="size-list">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}><span>{option.label}</span>{filters.sizes.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div></div>;
       case "brands":
-        return <div className="brands-step"><div className="brand-search"><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Rechercher une marque" autoComplete="off" autoFocus/></div>{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{!brandResults.isFetching && <div className="brand-results">{brandResults.data?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span>{brand.label}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{brandResults.data?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
+        return <div className="brands-step"><div className="brand-search"><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Rechercher une marque" autoComplete="off"/></div>{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{!brandResults.isFetching && <div className="brand-results">{brandResults.data?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span>{brand.label}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{brandResults.data?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
       case "conditions":
         return <div className="filter-chips vertical">{definitions.data?.conditions.map((option) => <button type="button" key={option.value} className={filters.conditions.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("conditions", option.value)}>{option.label}{filters.conditions.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div>;
-      case "colors":
-        return <div className="vinted-colors">{definitions.data?.colors.map((option) => <button type="button" key={option.value} className={filters.colors.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("colors", option.value, option.label, setColorLabels)}><i style={{ background: option.hex || "conic-gradient(#ef4444, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)" }}/><span>{option.label}</span>{filters.colors.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div>;
+      case "colors": {
+        const normalizedQuery = colorSearch.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+        const matchingColors = definitions.data?.colors.filter((option) => option.label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(normalizedQuery));
+        return <div className="vinted-colors-step"><div className="color-search"><input aria-label="Rechercher une couleur" value={colorSearch} onChange={(event) => setColorSearch(event.target.value)} placeholder="Rechercher une couleur" autoComplete="off"/></div><div className="vinted-colors">{matchingColors?.map((option) => <button type="button" key={option.value} className={filters.colors.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("colors", option.value, option.label, setColorLabels)}><i style={{ background: option.hex || "conic-gradient(#ef4444, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)" }}/><span>{option.label}</span>{filters.colors.includes(option.value) && <Icon name="check" size={17}/>}</button>)}{matchingColors?.length === 0 && <p>Aucune couleur trouvée.</p>}</div></div>;
+      }
       case "price":
         return <div className="price-range"><div className="price-input"><input aria-label="Prix minimum" type="number" inputMode="decimal" min="0" step="0.01" value={filters.minPrice ?? ""} onChange={(event) => setFilters((current) => ({ ...current, minPrice: event.target.value === "" ? undefined : Number(event.target.value) }))} placeholder="Prix minimum"/><span>€</span></div><div className="price-input"><input aria-label="Prix maximum" type="number" inputMode="decimal" min="0" step="0.01" value={filters.maxPrice ?? ""} onChange={(event) => setFilters((current) => ({ ...current, maxPrice: event.target.value === "" ? undefined : Number(event.target.value) }))} placeholder="Prix maximum"/><span>€</span></div></div>;
       case "keywords": {
         const wordCount = query.trim() ? query.trim().split(/\s+/).length : 0;
-        return <div className="keywords-field"><div className="input-with-icon"><Icon name="search" size={19}/><input aria-label="Mots-clés" value={query} onChange={(event) => { const normalized = event.target.value.replace(/\s+/g, " ").replace(/^ /, ""); if (!normalized.trim() || normalized.trim().split(" ").length <= 2) setQuery(normalized); }} placeholder="Ex. veste vintage" maxLength={80} autoFocus/></div><small>{wordCount}/2 mots · envoyés dans la barre de recherche Vinted.</small></div>;
+        return <div className="keywords-field"><div className="input-with-icon"><Icon name="search" size={19}/><input aria-label="Mots-clés" value={query} onChange={(event) => { const normalized = event.target.value.replace(/\s+/g, " ").replace(/^ /, ""); if (!normalized.trim() || normalized.trim().split(" ").length <= 2) setQuery(normalized); }} placeholder="Ex. veste vintage" maxLength={80}/></div><small>{wordCount}/2 mots · envoyés dans la barre de recherche Vinted.</small></div>;
       }
-      case "summary":
-        return <div className="wizard-summary"><div className="summary-list"><span><small>Titre</small><strong>{name}</strong></span><span><small>Type de produit</small><strong>{categoryLabel || selectedCategory?.path.join(" › ")}</strong></span><span><small>Tailles</small><strong>{filters.sizes.map((id) => sizeLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Marques</small><strong>{filters.brands.map((id) => brandLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>État</small><strong>{filters.conditions.map((id) => conditionLabels[id] ?? id).join(", ") || "Tous"}</strong></span><span><small>Couleurs</small><strong>{filters.colors.map((id) => colorLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Prix</small><strong>{filters.minPrice === undefined && filters.maxPrice === undefined ? "Tous" : `${filters.minPrice ?? 0} € – ${filters.maxPrice === undefined ? "sans limite" : `${filters.maxPrice} €`}`}</strong></span><span><small>Mots-clés</small><strong>{query || "Aucun"}</strong></span></div><fieldset><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset><label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label></div>;
+      case "summary": {
+        const editStep = (index: number) => { setStepError(""); setStepIndex(index); };
+        const categoryValue = categoryLabel || selectedCategory?.path.join(" › ") || "Choisir une catégorie";
+        const selectedSizes = filters.sizes.map((id) => sizeLabels[id] ?? id);
+        const selectedBrands = filters.brands.map((id) => brandLabels[id] ?? id);
+        const selectedConditions = filters.conditions.map((id) => conditionLabels[id] ?? id);
+        const selectedColors = filters.colors.map((id) => colorLabels[id] ?? id);
+        const summaryRow = (label: string, value: string[], empty: string, index: number) => <section className="summary-edit-section" key={label}><p>{label}</p><button type="button" className="summary-edit-row" onClick={() => editStep(index)}><span className="summary-values">{value.length ? value.map((item) => <i key={item}>{item}</i>) : <em>{empty}</em>}</span><Icon name="chevron" size={20}/></button></section>;
+        return <div className="wizard-summary"><label className="summary-name"><span>Nom</span><input aria-label="Nom de l’alerte" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nom de ton alerte" maxLength={80}/></label>{summaryRow("Catégorie", [categoryValue], "Choisir une catégorie", 1)}{summaryRow("Tailles", selectedSizes, "Toutes les tailles", 2)}{summaryRow("Marques", selectedBrands, "Toutes les marques", 3)}{summaryRow("État", selectedConditions, "Tous les états", 4)}{summaryRow("Couleurs", selectedColors, "Toutes les couleurs", 5)}<section className="summary-edit-section"><p>Prix</p><div className="price-range summary-price-range"><div className="price-input"><input aria-label="Prix minimum" type="number" inputMode="decimal" min="0" step="0.01" value={filters.minPrice ?? ""} onChange={(event) => setFilters((current) => ({ ...current, minPrice: event.target.value === "" ? undefined : Number(event.target.value) }))} placeholder="Prix min."/><span>€</span></div><div className="price-input"><input aria-label="Prix maximum" type="number" inputMode="decimal" min="0" step="0.01" value={filters.maxPrice ?? ""} onChange={(event) => setFilters((current) => ({ ...current, maxPrice: event.target.value === "" ? undefined : Number(event.target.value) }))} placeholder="Prix max."/><span>€</span></div></div></section>{summaryRow("Mots-clés", query ? [query] : [], "Ajouter des mots-clés", 7)}<fieldset className="summary-alert-color"><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset></div>;
+      }
     }
   };
   return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"} style={visibleViewportHeight ? { "--wizard-viewport-height": `${visibleViewportHeight}px` } as React.CSSProperties : undefined}>
@@ -614,7 +636,7 @@ function SearchModal() {
       <div className="wizard-content">{renderStep()}</div>
       {(stepError || mutation.isError) && <p className="form-error" role="alert">{stepError || (mutation.error instanceof Error ? mutation.error.message : "Enregistrement impossible")}</p>}
     </form>
-    <footer className="wizard-actions"><button form="search-form" className="primary-button" disabled={mutation.isPending || (stepIndex === 1 && definitions.isLoading)}>{mutation.isPending ? "Enregistrement…" : stepIndex === searchWizardSteps.length - 1 ? editingSearch ? "Mettre à jour" : "Créer l’alerte" : canSkipStep && !currentStepHasValue ? "Passer" : "Continuer"}</button></footer>
+    <footer className="wizard-actions">{currentStep.id === "summary" && <button type="button" className="summary-notification" onClick={() => setEnabled((current) => !current)} aria-pressed={enabled}><Icon name="bell" size={19}/>{enabled ? "Notifications activées" : "Notifications désactivées"}</button>}<button form="search-form" className="primary-button" disabled={mutation.isPending || (stepIndex === 1 && definitions.isLoading)}>{mutation.isPending ? "Enregistrement…" : stepIndex === searchWizardSteps.length - 1 ? editingSearch ? "Mettre à jour" : "Créer l’alerte" : canSkipStep && !currentStepHasValue ? "Passer" : "Continuer"}</button></footer>
   </section></div>;
 }
 
