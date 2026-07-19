@@ -315,7 +315,7 @@ const emptyFilters: SearchFilters = { brands: [], sizes: [], conditions: [], col
 const colors = ["#54D6B7", "#6FA8FF", "#AA8BFA", "#FF9E72", "#F1C75B", "#EC7E9C"];
 
 const searchWizardSteps = [
-  { id: "name", title: "Ton alerte", description: "Donnez un nom reconnaissable à votre alerte." },
+  { id: "name", title: "Ton alerte", description: "" },
   { id: "category", title: "Catégories", description: "" },
   { id: "sizes", title: "Taille", description: "" },
   { id: "brands", title: "Marques", description: "Recherchez une marque dans le catalogue Vinted." },
@@ -398,6 +398,10 @@ function SearchModal() {
   const [brandLabels, setBrandLabels] = useState<Record<string, string>>({});
   const [sizeLabels, setSizeLabels] = useState<Record<string, string>>({});
   const [colorLabels, setColorLabels] = useState<Record<string, string>>({});
+  const [visibleViewportHeight, setVisibleViewportHeight] = useState<number>();
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const keepNameKeyboardOpen = useRef(false);
+  const keyboardWasOpen = useRef(false);
   const brandResults = useQuery({
     queryKey: ["vinted-brands", debouncedBrandSearch],
     queryFn: () => apiFetch<VintedBrandOption[]>(`/api/brands?q=${encodeURIComponent(debouncedBrandSearch)}`),
@@ -419,12 +423,42 @@ function SearchModal() {
     setCategoryLabel(typeof metadata.categoryLabel === "string" ? metadata.categoryLabel : "");
     setBrandLabels(stringMap(metadata.brandLabels)); setSizeLabels(stringMap(metadata.sizeLabels)); setColorLabels(stringMap(metadata.colorLabels));
     setStepIndex(0); setStepError(""); setCategoryParentId(undefined); setBrandSearch(""); setDebouncedBrandSearch("");
+    keepNameKeyboardOpen.current = true;
+    keyboardWasOpen.current = false;
   }, [searchModalOpen, editingSearch]);
   useEffect(() => {
     if (!searchModalOpen) return;
     const timer = window.setTimeout(() => setDebouncedBrandSearch(brandSearch.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [brandSearch, searchModalOpen]);
+  useEffect(() => {
+    if (!searchModalOpen) return;
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const updateHeight = () => {
+      const height = Math.round(viewport.height);
+      const keyboardOpen = window.innerHeight - height > 100;
+      setVisibleViewportHeight(height);
+      if (stepIndex === 0 && keepNameKeyboardOpen.current && keyboardWasOpen.current && !keyboardOpen) {
+        requestAnimationFrame(() => {
+          const input = nameInputRef.current;
+          if (keepNameKeyboardOpen.current && input) {
+            input.blur();
+            input.focus({ preventScroll: true });
+          }
+        });
+      }
+      keyboardWasOpen.current = keyboardOpen;
+    };
+    updateHeight();
+    viewport.addEventListener("resize", updateHeight);
+    viewport.addEventListener("scroll", updateHeight);
+    return () => {
+      viewport.removeEventListener("resize", updateHeight);
+      viewport.removeEventListener("scroll", updateHeight);
+      setVisibleViewportHeight(undefined);
+    };
+  }, [searchModalOpen, stepIndex]);
   useEffect(() => {
     if (!categoryLabel && filters.category) {
       const selected = definitions.data?.categories.find((category) => category.value === filters.category);
@@ -466,6 +500,7 @@ function SearchModal() {
       setCategoryParentId(categories.find((category) => category.value === categoryParentId)?.parent);
       return;
     }
+    if (stepIndex === 1) keepNameKeyboardOpen.current = true;
     setStepIndex((current) => Math.max(0, current - 1));
   };
   const nextStep = () => {
@@ -474,6 +509,7 @@ function SearchModal() {
     if (stepIndex === 6 && filters.minPrice !== undefined && filters.maxPrice !== undefined && filters.minPrice > filters.maxPrice) {
       setStepError("Le prix minimum doit être inférieur au prix maximum."); return;
     }
+    if (stepIndex === 0) keepNameKeyboardOpen.current = false;
     setQuery((current) => current.trim());
     setStepError("");
     setStepIndex((current) => Math.min(searchWizardSteps.length - 1, current + 1));
@@ -495,6 +531,7 @@ function SearchModal() {
     });
   };
   const currentStep = searchWizardSteps[stepIndex]!;
+  const isNameStep = currentStep.id === "name";
   const headerBackLabel = (() => {
     if (currentStep.id === "category" && categoryParentId) {
       return browseTrail.length > 1 ? browseTrail.at(-2)?.label : "Catégories";
@@ -519,18 +556,21 @@ function SearchModal() {
   const renderStep = () => {
     switch (currentStep.id) {
       case "name":
-        return <label className="wizard-field">Nom de ton alerte<input value={name} onChange={(event) => { setName(event.target.value); setStepError(""); }} placeholder="Ex. Nike vintage" minLength={2} maxLength={80} required autoFocus/><small>Obligatoire · visible dans votre liste d’alertes.</small></label>;
+        return <input ref={nameInputRef} className="alert-name-input" aria-label="Nom de ton alerte" value={name} onChange={(event) => { setName(event.target.value); setStepError(""); }} onBlur={() => { if (!keepNameKeyboardOpen.current) return; requestAnimationFrame(() => { const input = nameInputRef.current; if (keepNameKeyboardOpen.current && input && document.activeElement !== input) input.focus({ preventScroll: true }); }); }} placeholder="Nom de ton alerte" minLength={2} maxLength={80} required autoFocus enterKeyHint="next"/>;
       case "category":
+        {
+          const allCategorySelected = Boolean(categoryParentId && filters.category === categoryParentId);
         return <div className="category-browser">
           {definitions.isLoading && <FilterSkeleton/>}
           {definitions.isError && <ErrorState message="Les catégories Vinted n’ont pas pu être chargées." retry={() => void definitions.refetch()}/>}
           {!definitions.isLoading && <>
-            <div className="category-list">
+            <div className={`category-list ${categoryParentId ? "has-all-option" : ""} ${allCategorySelected ? "all-selected" : ""}`}>
               {categoryParentId && <button type="button" className={filters.category === categoryParentId ? "selected" : ""} onClick={() => { const category = categories.find((option) => option.value === categoryParentId); if (category) selectCategory(category); }}><span>Tout</span>{filters.category === categoryParentId && <Icon name="check" size={18}/>}</button>}
-              {visibleCategories.map((category) => <button type="button" key={category.value} className={filters.category === category.value ? "selected" : ""} onClick={() => category.hasChildren ? setCategoryParentId(category.value) : selectCategory(category)}><span>{category.label}</span>{category.hasChildren ? <Icon name="chevron" size={18}/> : filters.category === category.value ? <Icon name="check" size={18}/> : null}</button>)}
+              {visibleCategories.map((category) => <button type="button" key={category.value} className={filters.category === category.value ? "selected" : ""} disabled={allCategorySelected} onClick={() => category.hasChildren ? setCategoryParentId(category.value) : selectCategory(category)}><span>{category.label}</span>{category.hasChildren ? <Icon name="chevron" size={18}/> : filters.category === category.value ? <Icon name="check" size={18}/> : null}</button>)}
             </div>
           </>}
         </div>;
+        }
       case "sizes":
         return <div className="filter-chips size-options">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}>{option.label}</button>)}</div>;
       case "brands":
@@ -549,8 +589,8 @@ function SearchModal() {
         return <div className="wizard-summary"><div className="summary-list"><span><small>Titre</small><strong>{name}</strong></span><span><small>Type de produit</small><strong>{categoryLabel || selectedCategory?.path.join(" › ")}</strong></span><span><small>Tailles</small><strong>{filters.sizes.map((id) => sizeLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Marques</small><strong>{filters.brands.map((id) => brandLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>État</small><strong>{filters.conditions.map((id) => conditionLabels[id] ?? id).join(", ") || "Tous"}</strong></span><span><small>Couleurs</small><strong>{filters.colors.map((id) => colorLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Prix</small><strong>{filters.minPrice === undefined && filters.maxPrice === undefined ? "Tous" : `${filters.minPrice ?? 0} € – ${filters.maxPrice === undefined ? "sans limite" : `${filters.maxPrice} €`}`}</strong></span><span><small>Mots-clés</small><strong>{query || "Aucun"}</strong></span></div><fieldset><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset><label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label></div>;
     }
   };
-  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
-    <header><button className="icon-button wizard-back-top" onClick={() => stepIndex === 0 ? closeSearchModal() : previousStep()} aria-label={`Retour vers ${headerBackLabel}`}><Icon name="arrow"/><span>{headerBackLabel}</span></button><h2>{currentStep.title}</h2></header>
+  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"} style={visibleViewportHeight ? { "--wizard-viewport-height": `${visibleViewportHeight}px` } as React.CSSProperties : undefined}>
+    <header><button className={`icon-button ${isNameStep ? "wizard-close-top" : "wizard-back-top"}`} onClick={() => { if (stepIndex === 0) { keepNameKeyboardOpen.current = false; closeSearchModal(); } else previousStep(); }} aria-label={isNameStep ? "Fermer" : `Retour vers ${headerBackLabel}`}>{isNameStep ? <Icon name="close"/> : <><Icon name="arrow"/><span>{headerBackLabel}</span></>}</button><h2>{currentStep.title}</h2></header>
     <div className="wizard-progress" aria-hidden>{searchWizardSteps.map((step, index) => <i key={step.id} className={index <= stepIndex ? "active" : ""}/>)}</div>
     <form id="search-form" className={`wizard-form ${currentStep.description ? "" : "no-description"}`} onSubmit={submit}>
       {currentStep.description && <p className="wizard-description">{currentStep.description}</p>}
@@ -646,7 +686,7 @@ function BottomNav() {
   const [sliderPosition, setSliderPosition] = useState(activeIndex * 100);
   const position = useRef(activeIndex * 100);
   const spring = useRef<(() => void) | null>(null);
-  const gesture = useRef({ pointerId: -1, startX: 0, startPosition: 0, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
+  const gesture = useRef({ pointerId: -1, startX: 0, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
   const suppressClick = useRef(false);
   const locallySelected = useRef<number | null>(null);
 
@@ -681,20 +721,26 @@ function BottomNav() {
     spring.current?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     const now = performance.now();
-    gesture.current = { pointerId: event.pointerId, startX: event.clientX, startPosition: position.current, lastX: event.clientX, lastTime: now, velocity: 0, dragging: false };
+    gesture.current = { pointerId: event.pointerId, startX: event.clientX, lastX: event.clientX, lastTime: now, velocity: 0, dragging: false };
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const current = gesture.current;
     if (current.pointerId !== event.pointerId) return;
     const delta = event.clientX - current.startX;
     if (!current.dragging && Math.abs(delta) < 8) return;
+    const nav = event.currentTarget.closest<HTMLElement>(".bottom-nav");
+    const slider = nav?.querySelector<HTMLElement>(".bottom-nav-slider");
+    if (!nav || !slider) return;
     current.dragging = true;
-    const width = Math.max(1, event.currentTarget.getBoundingClientRect().width - 11.2);
-    const raw = current.startPosition + delta / (width / tabs.length) * 100;
+    const navBounds = nav.getBoundingClientRect();
+    const sliderWidth = Math.max(1, slider.getBoundingClientRect().width);
+    const sliderOffset = Number.parseFloat(window.getComputedStyle(slider).left) || 0;
+    // The slider is translated by percentages of its own width: map its centre directly to the finger.
+    const raw = (event.clientX - navBounds.left - sliderOffset - sliderWidth / 2) / sliderWidth * 100;
     const bounded = raw < 0 ? rubberband(raw, 100) : raw > 200 ? 200 + rubberband(raw - 200, 100) : raw;
     const now = performance.now();
     const elapsed = Math.max(1, now - current.lastTime);
-    current.velocity = (event.clientX - current.lastX) / elapsed * 1000 / (width / tabs.length) * 100;
+    current.velocity = (event.clientX - current.lastX) / elapsed * 1000 / sliderWidth * 100;
     current.lastX = event.clientX;
     current.lastTime = now;
     updateSlider(bounded);
