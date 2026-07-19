@@ -1709,7 +1709,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   color: var(--secondary);
   box-shadow: none;
 }
-.choice-cards button.selected strong { color: #fff; }
+.choice-cards button.selected strong { color: var(--text); }
 .choice-cards button.selected .icon { color: var(--accent-strong); }
 
 /* Keep the dark navigation chrome free of an exterior rim. */
@@ -1975,6 +1975,8 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 /* Assistant de création d’alerte alimenté par les filtres Vinted. */
 .modal-backdrop {
   align-items: stretch;
+  overflow: hidden;
+  overscroll-behavior-x: none;
   background: var(--surface-raised);
   animation: wizard-screen-in 220ms ease-out;
 }
@@ -1990,6 +1992,8 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
   padding: 0 var(--wizard-gutter);
   border-radius: 0;
   background: var(--surface-raised);
@@ -1998,6 +2002,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   backdrop-filter: none;
   transform: none;
   will-change: auto;
+  touch-action: pan-y;
 }
 .search-modal header {
   position: relative;
@@ -2045,7 +2050,9 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
+  overscroll-behavior-x: none;
   grid-template-rows: auto minmax(18rem, 1fr) auto auto;
 }
 .wizard-form.no-description { grid-template-rows: minmax(18rem, 1fr) auto auto; }
