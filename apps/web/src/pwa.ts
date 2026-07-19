@@ -42,14 +42,17 @@ export function installStandaloneViewportRecovery(): () => void {
   const onVisibilityChange = () => {
     if (document.visibilityState === "visible") recover();
   };
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) recover();
+  };
 
   document.addEventListener("visibilitychange", onVisibilityChange);
-  window.addEventListener("pageshow", recover);
+  window.addEventListener("pageshow", onPageShow);
   window.addEventListener("orientationchange", recover);
 
   return () => {
     document.removeEventListener("visibilitychange", onVisibilityChange);
-    window.removeEventListener("pageshow", recover);
+    window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("orientationchange", recover);
     window.clearTimeout(recoveryTimer);
     if (restoreFrame !== undefined) window.cancelAnimationFrame(restoreFrame);
