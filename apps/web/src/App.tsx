@@ -321,7 +321,7 @@ const searchWizardSteps = [
   { id: "brands", title: "Marques", description: "" },
   { id: "conditions", title: "État", description: "" },
   { id: "colors", title: "Couleurs", description: "" },
-  { id: "price", title: "Fourchette de prix", description: "" },
+  { id: "price", title: "Fourchette de prix", description: "Les prix indiqués ne comprennent ni les frais de port, ni les frais de la plateforme." },
   { id: "keywords", title: "Mots-clés", description: "Maximum 2 mots, comme dans la barre de recherche Vinted." },
   { id: "summary", title: "Résumé", description: "" }
 ] as const;
