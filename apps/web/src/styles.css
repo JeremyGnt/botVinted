@@ -2075,7 +2075,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   justify-content: center;
   gap: .5rem;
   padding: .7rem 1.2rem;
-  border: 1px solid var(--separator);
+  border: 0;
   border-radius: 2rem;
   background: var(--surface);
   color: var(--text);
@@ -2163,9 +2163,9 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .price-range .price-input:last-child { grid-column: 3; grid-row: 1; }
 .keywords-field { display: grid; gap: .45rem; }
 .search-modal input, .search-modal select { border-radius: 2rem; }
-.wizard-summary { min-width: 0; max-width: 100%; display: grid; gap: 1.25rem; padding-bottom: .25rem; }
-.summary-name, .summary-edit-section, .summary-alert-color { min-width: 0; max-width: 100%; display: grid; gap: .55rem; margin: 0; padding: 0; border: 0; }
-.summary-name > span, .summary-edit-section > p, .summary-alert-color legend { margin: 0; color: var(--secondary); font-size: .82rem; font-weight: 500; }
+.wizard-summary { min-width: 0; max-width: 100%; display: grid; gap: 1.25rem; padding: 0 .65rem .25rem 0; }
+.summary-name, .summary-edit-section { min-width: 0; max-width: 100%; display: grid; gap: .55rem; margin: 0; padding: 0; border: 0; }
+.summary-name > span, .summary-edit-section > p { margin: 0; color: var(--secondary); font-size: .82rem; font-weight: 500; }
 .summary-name input { min-height: 3.7rem; padding: .8rem 1.4rem; font-size: .92rem; }
 .summary-edit-row {
   width: 100%;
@@ -2177,20 +2177,19 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   justify-content: space-between;
   gap: .75rem;
   padding: .75rem 1.3rem;
-  border: 1px solid var(--separator);
+  border: 0;
   border-radius: 2rem;
   background: var(--surface);
   color: var(--text);
   text-align: left;
 }
-.summary-values { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.summary-values i, .summary-values em { max-width: 100%; overflow: hidden; padding: .36rem .66rem; border-radius: 999px; font-size: .8rem; font-style: normal; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.summary-values { min-width: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.summary-values i, .summary-values em { max-width: 100%; padding: .36rem .66rem; border-radius: 999px; font-size: .8rem; font-style: normal; line-height: 1.25; overflow-wrap: anywhere; }
 .summary-values i { background: var(--surface-muted); color: var(--text); }
 .summary-values em { padding-left: 0; background: transparent; color: var(--tertiary); }
 .summary-edit-row > .icon { color: var(--secondary); }
 .summary-price-range .price-input input { min-height: 3.7rem; padding-left: 1.4rem; }
 .summary-price-range .price-input span { top: 1.17rem; }
-.summary-alert-color { padding-top: .15rem; }
 
 :root[data-theme="dark"] .modal-backdrop,
 :root[data-theme="dark"] .search-modal,
