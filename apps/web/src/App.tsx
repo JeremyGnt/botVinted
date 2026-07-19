@@ -402,7 +402,6 @@ function SearchModal() {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const keepNameKeyboardOpen = useRef(false);
   const keyboardWasOpen = useRef(false);
-  const wizardSwipe = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const brandResults = useQuery({
     queryKey: ["vinted-brands", debouncedBrandSearch],
     queryFn: () => apiFetch<VintedBrandOption[]>(`/api/brands?q=${encodeURIComponent(debouncedBrandSearch)}`),
@@ -512,24 +511,6 @@ function SearchModal() {
     }
     previousStep();
   };
-  const onWizardPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!event.isPrimary || event.pointerType !== "touch") return;
-    wizardSwipe.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const onWizardPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
-    const swipe = wizardSwipe.current;
-    wizardSwipe.current = null;
-    if (!swipe || swipe.pointerId !== event.pointerId) return;
-    const horizontalDistance = event.clientX - swipe.x;
-    const verticalDistance = Math.abs(event.clientY - swipe.y);
-    if (horizontalDistance >= 72 && horizontalDistance > verticalDistance * 1.4) goBack();
-  };
-  const onWizardPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    const swipe = wizardSwipe.current;
-    if (!swipe || swipe.pointerId !== event.pointerId) return;
-    if (Math.abs(event.clientX - swipe.x) > Math.abs(event.clientY - swipe.y)) event.preventDefault();
-  };
   const nextStep = () => {
     if (stepIndex === 0 && name.trim().length < 2) { setStepError("Le nom de ton alerte est obligatoire (2 caractères minimum)."); return; }
     if (stepIndex === 1 && !filters.category) { setStepError("Choisissez un type de produit Vinted."); return; }
@@ -607,9 +588,9 @@ function SearchModal() {
         </div>;
         }
       case "sizes":
-        return <div className="filter-chips size-options">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}>{option.label}</button>)}</div>;
+        return <div className="sizes-step">{sizeGroup?.description && <p className="size-group-label">{sizeGroup.description}</p>}<div className="size-list">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}><span>{option.label}</span>{filters.sizes.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div></div>;
       case "brands":
-        return <div className="brands-step"><div className="brand-search"><Icon name="search" size={19}/><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Rechercher une marque" autoComplete="off" autoFocus/></div>{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{!brandResults.isFetching && <div className="brand-results">{brandResults.data?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span><strong>{brand.label}</strong>{brand.itemCount !== undefined && <small>{new Intl.NumberFormat("fr-FR").format(brand.itemCount)} articles</small>}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{brandResults.data?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
+        return <div className="brands-step"><div className="brand-search"><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Rechercher une marque" autoComplete="off" autoFocus/></div>{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{!brandResults.isFetching && <div className="brand-results">{brandResults.data?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span>{brand.label}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{brandResults.data?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
       case "conditions":
         return <div className="filter-chips vertical">{definitions.data?.conditions.map((option) => <button type="button" key={option.value} className={filters.conditions.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("conditions", option.value)}>{option.label}{filters.conditions.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div>;
       case "colors":
@@ -624,7 +605,7 @@ function SearchModal() {
         return <div className="wizard-summary"><div className="summary-list"><span><small>Titre</small><strong>{name}</strong></span><span><small>Type de produit</small><strong>{categoryLabel || selectedCategory?.path.join(" › ")}</strong></span><span><small>Tailles</small><strong>{filters.sizes.map((id) => sizeLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Marques</small><strong>{filters.brands.map((id) => brandLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>État</small><strong>{filters.conditions.map((id) => conditionLabels[id] ?? id).join(", ") || "Tous"}</strong></span><span><small>Couleurs</small><strong>{filters.colors.map((id) => colorLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Prix</small><strong>{filters.minPrice === undefined && filters.maxPrice === undefined ? "Tous" : `${filters.minPrice ?? 0} € – ${filters.maxPrice === undefined ? "sans limite" : `${filters.maxPrice} €`}`}</strong></span><span><small>Mots-clés</small><strong>{query || "Aucun"}</strong></span></div><fieldset><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset><label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label></div>;
     }
   };
-  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"} style={visibleViewportHeight ? { "--wizard-viewport-height": `${visibleViewportHeight}px` } as React.CSSProperties : undefined} onPointerDown={onWizardPointerDown} onPointerMove={onWizardPointerMove} onPointerUp={onWizardPointerUp} onPointerCancel={() => { wizardSwipe.current = null; }}>
+  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"} style={visibleViewportHeight ? { "--wizard-viewport-height": `${visibleViewportHeight}px` } as React.CSSProperties : undefined}>
     <header><button className={`icon-button ${isNameStep ? "wizard-close-top" : "wizard-back-top"}`} onClick={goBack} aria-label={isNameStep ? "Fermer" : `Retour vers ${headerBackLabel}`}>{isNameStep ? <Icon name="close"/> : <><Icon name="arrow"/>{showHeaderBackLabel && <span>{headerBackLabel}</span>}</>}</button>{titleInHeader && <h2>{currentStep.title}</h2>}</header>
     <div className="wizard-progress" aria-hidden><i style={{ "--wizard-progress": `${((stepIndex + 1) / searchWizardSteps.length) * 100}%` } as React.CSSProperties}/></div>
     <form id="search-form" className={`wizard-form ${currentStep.description ? "has-description" : "no-description"}`} onSubmit={submit}>
@@ -632,8 +613,8 @@ function SearchModal() {
       {currentStep.description && <p className="wizard-description">{currentStep.description}</p>}
       <div className="wizard-content">{renderStep()}</div>
       {(stepError || mutation.isError) && <p className="form-error" role="alert">{stepError || (mutation.error instanceof Error ? mutation.error.message : "Enregistrement impossible")}</p>}
-      <footer className="wizard-actions"><button className="primary-button" disabled={mutation.isPending || (stepIndex === 1 && definitions.isLoading)}>{mutation.isPending ? "Enregistrement…" : stepIndex === searchWizardSteps.length - 1 ? editingSearch ? "Mettre à jour" : "Créer l’alerte" : canSkipStep && !currentStepHasValue ? "Passer" : "Continuer"}</button></footer>
     </form>
+    <footer className="wizard-actions"><button form="search-form" className="primary-button" disabled={mutation.isPending || (stepIndex === 1 && definitions.isLoading)}>{mutation.isPending ? "Enregistrement…" : stepIndex === searchWizardSteps.length - 1 ? editingSearch ? "Mettre à jour" : "Créer l’alerte" : canSkipStep && !currentStepHasValue ? "Passer" : "Continuer"}</button></footer>
   </section></div>;
 }
 
