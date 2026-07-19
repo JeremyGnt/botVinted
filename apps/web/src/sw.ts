@@ -59,8 +59,8 @@ self.addEventListener("push", (event: PushEvent) => {
   const badgeCount = Number(notification.app_badge || 1);
   const options: NotificationOptions & { image?: string; actions?: Array<{ action: string; title: string }> } = {
     body: notification.body,
-    icon: notification.icon || "/icons/vintbot-192.png",
-    badge: "/icons/vintbot-192.png",
+    icon: notification.icon || "/icons/vintbot-solid-192.png",
+    badge: "/icons/vintbot-solid-192.png",
     image: notification.image,
     tag: notification.tag,
     renotify: Boolean(notification.tag),

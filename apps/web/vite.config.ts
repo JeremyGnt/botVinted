@@ -26,18 +26,18 @@ export default defineConfig({
         display: "fullscreen",
         display_override: ["fullscreen", "standalone"],
         orientation: "portrait-primary",
-        background_color: "#f7f7f5",
-        theme_color: "#f7f7f5",
+        background_color: "#ffffff",
+        theme_color: "#ffffff",
         categories: ["shopping", "utilities"],
         icons: [
-          { src: "/icons/vintbot-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: "/icons/vintbot-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-          { src: "/icons/vintbot-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+          { src: "/icons/vintbot-solid-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icons/vintbot-solid-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/icons/vintbot-solid-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
         ],
         shortcuts: [
-          { name: "Nouvelles annonces", short_name: "Feed", url: "/?tab=feed", icons: [{ src: "/icons/vintbot-192.png", sizes: "192x192" }] },
-          { name: "Mes recherches", short_name: "Recherches", url: "/?tab=searches", icons: [{ src: "/icons/vintbot-192.png", sizes: "192x192" }] },
-          { name: "Nouvelle recherche", short_name: "Ajouter", url: "/?tab=searches&create=1", icons: [{ src: "/icons/vintbot-192.png", sizes: "192x192" }] }
+          { name: "Nouvelles annonces", short_name: "Feed", url: "/?tab=feed", icons: [{ src: "/icons/vintbot-solid-192.png", sizes: "192x192" }] },
+          { name: "Mes recherches", short_name: "Recherches", url: "/?tab=searches", icons: [{ src: "/icons/vintbot-solid-192.png", sizes: "192x192" }] },
+          { name: "Nouvelle recherche", short_name: "Ajouter", url: "/?tab=searches&create=1", icons: [{ src: "/icons/vintbot-solid-192.png", sizes: "192x192" }] }
         ]
       },
       injectManifest: {

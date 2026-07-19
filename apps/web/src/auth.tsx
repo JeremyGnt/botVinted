@@ -5,7 +5,7 @@ import { useAuthStore } from "./auth-store";
 function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`brand-mark ${compact ? "compact" : ""}`} aria-label="VintBot">
-      <img src="/icons/vintbot-192.png" alt="" width="192" height="192" />
+      <img src="/icons/vintbot-solid-192.png" alt="" width="192" height="192" />
       <div><strong>VintBot</strong><span>Veille Vinted</span></div>
     </div>
   );
@@ -23,7 +23,7 @@ function Login() {
     <main className="auth-screen">
       <section className="auth-card">
         <header className="auth-header">
-          <img className="auth-logo" src="/icons/vintbot-192.png" alt="" width="192" height="192" />
+          <img className="auth-logo" src="/icons/vintbot-solid-192.png" alt="" width="192" height="192" />
           <h1>Bienvenue sur VintBot</h1>
           <p>Entrez votre code PGA pour accéder à vos recherches.</p>
         </header>
@@ -79,7 +79,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!initialized || !minimumSplashElapsed) return (
     <main className="splash-loader" aria-label="Chargement de VintBot">
       <div className="splash-brand">
-        <img src="/icons/vintbot-192.png" alt="" width="192" height="192" />
+        <img src="/icons/vintbot-solid-192.png" alt="" width="192" height="192" />
         <strong>VintBot</strong>
       </div>
       <span className="loader" aria-hidden />

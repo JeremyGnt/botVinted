@@ -8,7 +8,24 @@ import { hashOwnerAccessCode } from "../apps/server/src/owner-session";
 class E2eCatalogProvider implements CatalogProvider {
   readonly name = "e2e-fixture";
   async healthCheck() { return { ok: true, name: this.name, latencyMs: 1 }; }
-  async getFilterDefinitions() { return []; }
+  async getFilterDefinitions() {
+    return {
+      categories: [
+        { value: "1904", label: "Femmes", path: ["Femmes"], depth: 0, hasChildren: true },
+        { value: "4", label: "Vêtements", parent: "1904", path: ["Femmes", "Vêtements"], depth: 1, hasChildren: true },
+        { value: "79", label: "Pulls et sweats", parent: "4", path: ["Femmes", "Vêtements", "Pulls et sweats"], depth: 2, hasChildren: false }
+      ],
+      sizeGroups: [{ value: "4", label: "Taille", description: "Tailles", options: [{ value: "4", label: "M / 38 / 10" }] }],
+      conditions: [
+        { value: "new", label: "Neuf avec étiquette" }, { value: "new_without_tags", label: "Neuf sans étiquette" },
+        { value: "very_good", label: "Très bon état" }, { value: "good", label: "Bon état" },
+        { value: "satisfactory", label: "Satisfaisant" }
+      ],
+      colors: [{ value: "1", label: "Noir", hex: "#000000" }],
+      fetchedAt: new Date().toISOString()
+    };
+  }
+  async searchBrands() { return [{ value: "53", label: "Nike", slug: "nike", itemCount: 50_000_000 }]; }
   async baseline(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
   async search(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
 }

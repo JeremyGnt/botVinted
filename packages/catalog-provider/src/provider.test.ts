@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CatalogItem, SavedSearch } from "@pga/contracts";
-import { buildVintedSearchUrl, createCatalogProvider, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
+import { buildVintedFilterCatalog, buildVintedSearchUrl, createCatalogProvider, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -31,14 +31,22 @@ describe("matching du provider", () => {
     expect(itemMatchesSearch({ ...item, title: "T-shirt neuf" }, { ...search, query: "tshirt", includeTerms: [] })).toBe(true);
   });
 
-  it("expose uniquement le socle de filtres Vinted retenu", async () => {
-    const provider = new VintedPlaywrightProvider();
-    const definitions = await provider.getFilterDefinitions("FR");
-    expect(definitions.map(({ key }) => key)).toEqual(["category", "brands", "sizes", "conditions", "minPrice", "maxPrice"]);
-    expect(definitions.find(({ key }) => key === "conditions")?.options?.map(({ label }) => label)).toEqual([
+  it("conserve toute la hiérarchie et les libellés reçus de Vinted", () => {
+    const definitions = buildVintedFilterCatalog({
+      catalogs: [{ id: 1, title: "Femmes", catalogs: [{ id: 2, title: "Vêtements", catalogs: [{ id: 3, title: "Manteaux" }] }] }],
+      sizeGroups: { size_groups: [{ id: 4, caption: "Taille", description: "Tailles", sizes: [{ id: 5, title: "M / 38 / 10" }] }] },
+      colors: { colors: [{ id: 1, title: "Noir", hex: "000000" }] }
+    }, "2026-07-19T00:00:00.000Z");
+    expect(definitions.categories).toEqual([
+      { value: "1", label: "Femmes", parent: undefined, path: ["Femmes"], depth: 0, hasChildren: true },
+      { value: "2", label: "Vêtements", parent: "1", path: ["Femmes", "Vêtements"], depth: 1, hasChildren: true },
+      { value: "3", label: "Manteaux", parent: "2", path: ["Femmes", "Vêtements", "Manteaux"], depth: 2, hasChildren: false }
+    ]);
+    expect(definitions.sizeGroups[0]?.options).toEqual([{ value: "5", label: "M / 38 / 10" }]);
+    expect(definitions.conditions.map(({ label }) => label)).toEqual([
       "Neuf avec étiquette", "Neuf sans étiquette", "Très bon état", "Bon état", "Satisfaisant"
     ]);
-    await provider.close();
+    expect(definitions.colors).toEqual([{ value: "1", label: "Noir", hex: "#000000" }]);
   });
 
   it("traduit les états et les prix dans les paramètres natifs Vinted", () => {
@@ -46,12 +54,16 @@ describe("matching du provider", () => {
       ...search,
       includeTerms: ["filtre non Vinted"],
       query: "veste Nike",
-      filters: { ...search.filters, conditions: ["new_without_tags", "very_good"] }
+      filters: { ...search.filters, category: "79", brands: ["53"], sizes: ["5"], colors: ["1"], conditions: ["new_without_tags", "very_good"] }
     }));
     expect(url.searchParams.get("search_text")).toBe("veste Nike");
     expect(url.searchParams.getAll("status_ids[]")).toEqual(["1", "2"]);
     expect(url.searchParams.get("price_from")).toBe("10");
     expect(url.searchParams.get("price_to")).toBe("30");
+    expect(url.searchParams.getAll("catalog[]")).toEqual(["79"]);
+    expect(url.searchParams.getAll("brand_ids[]")).toEqual(["53"]);
+    expect(url.searchParams.getAll("size_ids[]")).toEqual(["5"]);
+    expect(url.searchParams.getAll("color_ids[]")).toEqual(["1"]);
   });
 
   it("exige la confirmation d’autorisation avant d’activer Vinted", () => {

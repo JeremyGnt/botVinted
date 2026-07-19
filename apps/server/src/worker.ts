@@ -103,7 +103,7 @@ export class PollingWorker {
         title: item.title,
         body: `${formatter.format(item.price)} · ${search.name}`,
         navigate,
-        icon: "/icons/vintbot-192.png",
+        icon: "/icons/vintbot-solid-192.png",
         image: item.images[0]?.url,
         badge: items.length,
         tag: `item-${item.id}`,
@@ -115,7 +115,7 @@ export class PollingWorker {
         title: `${items.length - detailLimit} nouvelles pépites`,
         body: `Une rafale vient d’être détectée pour « ${search.name} »`,
         navigate: `/?search=${search.id}&source=push`,
-        icon: "/icons/vintbot-192.png",
+        icon: "/icons/vintbot-solid-192.png",
         badge: items.length,
         tag: `summary-${search.id}`
       });

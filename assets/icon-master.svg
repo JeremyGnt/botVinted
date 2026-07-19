@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" rx="224" fill="#fff"/>
+  <!-- App icons must stay opaque and square: iOS applies its own corner mask. -->
+  <rect width="1024" height="1024" fill="#fff"/>
   <path d="M250 300h118l144 346 144-346h118L512 800 250 300Z" fill="#000"/>
 </svg>

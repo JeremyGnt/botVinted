@@ -4,10 +4,10 @@ import { authenticate } from "./authenticate";
 test("conserve le rendu des écrans principaux", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await authenticate(page);
-  await expect(page.getByRole("heading", { name: "Nouvelles pépites" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Navigation principale" })).toBeVisible();
   await expect(page).toHaveScreenshot("feed.png", { animations: "disabled", maxDiffPixelRatio: 0.01 });
 
-  await page.getByRole("button", { name: "Recherches" }).click();
+  await page.goto("/?tab=searches");
   await expect(page.getByRole("button", { name: "Recherches" })).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveScreenshot("searches.png", { animations: "disabled", maxDiffPixelRatio: 0.01 });
 
