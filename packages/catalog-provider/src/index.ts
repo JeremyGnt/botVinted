@@ -330,7 +330,6 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   async searchBrands(market: string, query: string): Promise<VintedBrandOption[]> {
     if (market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${market}`);
     const keyword = query.trim();
-    if (keyword.length < 2) return [];
     return this.enqueue(async () => {
       const raw = await this.helperRequest<{ brands?: RawVintedBrand[] }>("brands", { keyword }, 15_000);
       return (raw.brands ?? []).slice(0, 40).map((brand) => ({

@@ -134,7 +134,7 @@ async function filters(payload) {
 
 async function brands(payload) {
   const keyword = String(payload.keyword ?? "").trim();
-  if (!keyword || keyword.length > 80) return { brands: [] };
+  if (keyword.length > 80) return { brands: [] };
   const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
   return apiGet(`/api/v2/brands?keyword=${encodeURIComponent(keyword)}`, navigationTimeoutMs);
 }
