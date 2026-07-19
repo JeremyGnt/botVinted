@@ -6,11 +6,15 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import { del, get, set } from "idb-keyval";
 import { AuthGate } from "./auth";
 import { App } from "./App";
+import { installStandaloneViewportRecovery } from "./pwa";
 import "./styles.css";
 
 if (import.meta.env.DEV && "serviceWorker" in navigator) {
   void navigator.serviceWorker.getRegistrations().then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())));
 }
+
+const removeViewportRecovery = installStandaloneViewportRecovery();
+if (import.meta.hot) import.meta.hot.dispose(removeViewportRecovery);
 
 const queryClient = new QueryClient({
   defaultOptions: {

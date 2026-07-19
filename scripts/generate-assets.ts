@@ -10,11 +10,11 @@ await Promise.all([mkdir(iconDir, { recursive: true }), mkdir(splashDir, { recur
 
 const master = await readFile(resolve(root, "assets/icon-master.svg"));
 for (const size of [180, 192, 512, 1024]) {
-  await sharp(master).resize(size, size).png({ compressionLevel: 9 }).toFile(resolve(iconDir, `icon-${size}.png`));
+  await sharp(master).resize(size, size).png({ compressionLevel: 9 }).toFile(resolve(iconDir, `vintbot-${size}.png`));
 }
 
 const maskableSvg = master.toString().replace('<rect width="1024" height="1024" rx="224"', '<rect width="1024" height="1024" rx="0"');
-await sharp(Buffer.from(maskableSvg)).resize(512, 512).png().toFile(resolve(iconDir, "icon-maskable-512.png"));
+await sharp(Buffer.from(maskableSvg)).resize(512, 512).png().toFile(resolve(iconDir, "vintbot-maskable-512.png"));
 
 const sizes = [
   [1206, 2622, "iphone-17"], [1260, 2736, "iphone-air"], [1320, 2868, "iphone-17-pro-max"],

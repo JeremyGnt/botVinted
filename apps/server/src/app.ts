@@ -233,7 +233,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       const result = await push.sendToOwner(owner, {
         title: "VintBot veille sur vos recherches",
         body: "Les notifications fonctionnent, même lorsque la PWA est fermée.",
-        navigate: "/?source=test-push", icon: "/icons/icon-192.png", badge: 1, tag: "pga-test"
+        navigate: "/?source=test-push", icon: "/icons/vintbot-192.png", badge: 1, tag: "pga-test"
       });
       return { ok: true, ...result };
     })

@@ -1652,8 +1652,13 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 }
 
 /* Empty views share one visual anchor, so their message never jumps between tabs. */
+.tab-searches .app-content {
+  padding-top: calc(env(safe-area-inset-top) + 1.5rem);
+}
+@media (min-width: 43rem) {
+  .tab-searches .app-content { padding-top: 2.4rem; }
+}
 .empty-state {
-  --empty-context-height: 4.45rem;
   position: relative;
   display: grid;
   justify-items: center;
@@ -1662,8 +1667,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   padding: 3.3rem 1.5rem 2rem;
   text-align: center;
 }
-.empty-state--searches { margin-top: var(--empty-context-height); }
-.tab-searches .empty-state--searches { margin-top: calc(var(--empty-context-height) + .25rem); }
+.empty-state--searches { margin-top: 4.45rem; }
 .empty-state > .empty-state-icon {
   position: relative;
   width: 4.5rem;
@@ -1691,7 +1695,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   line-height: 1.5;
 }
 @media (max-width: 28rem) {
-  .empty-state { --empty-context-height: 4.25rem; padding-top: 2.75rem; }
+  .empty-state { padding-top: 2.75rem; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .empty-state > .empty-state-icon { background: var(--surface-raised); }
@@ -1817,3 +1821,12 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .skeleton-facts .skeleton { height: 4.25rem; border-radius: 0; background: var(--surface-muted); }
 .detail-skeleton .description { width: 100%; height: .85rem; }
 .detail-skeleton .description.short { width: 68%; }
+
+/*
+ * WebKit reports dynamic viewport units without the safe-area insets in an
+ * installed PWA. A stable standalone height prevents fixed bottom controls
+ * from inheriting the stale, shorter viewport after the app is resumed.
+ */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body, #root, .app-shell { min-height: 100vh; }
+}

@@ -9,6 +9,7 @@ import { CacheableResponsePlugin } from "workbox-cacheable-response";
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<unknown> };
 
 clientsClaim();
+self.skipWaiting();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
@@ -58,8 +59,8 @@ self.addEventListener("push", (event: PushEvent) => {
   const badgeCount = Number(notification.app_badge || 1);
   const options: NotificationOptions & { image?: string; actions?: Array<{ action: string; title: string }> } = {
     body: notification.body,
-    icon: notification.icon || "/icons/icon-192.png?v=2",
-    badge: "/icons/icon-192.png?v=2",
+    icon: notification.icon || "/icons/vintbot-192.png",
+    badge: "/icons/vintbot-192.png",
     image: notification.image,
     tag: notification.tag,
     renotify: Boolean(notification.tag),
