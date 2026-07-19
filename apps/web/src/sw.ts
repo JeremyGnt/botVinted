@@ -13,7 +13,20 @@ self.skipWaiting();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
-registerRoute(new NavigationRoute(createHandlerBoundToURL("index.html"), { denylist: [/^\/api\//, /^\/health\//] }));
+const offlineIndex = createHandlerBoundToURL("index.html");
+
+// Always prefer the deployed HTML. Serving a stale precached index can make a
+// desktop client request JavaScript chunks that were removed by a newer build,
+// which presents as a blank page. The precached index remains the offline fallback.
+registerRoute(new NavigationRoute(async ({ event }) => {
+  try {
+    const response = await fetch(event.request);
+    if (response.ok) return response;
+  } catch {
+    // The offline fallback below keeps the installed PWA usable without a network.
+  }
+  return offlineIndex({ event });
+}, { denylist: [/^\/api\//, /^\/health\//] }));
 
 registerRoute(
   ({ request, url }) => request.method === "GET" && (url.pathname.startsWith("/api/feed") || url.pathname.startsWith("/api/items/")),

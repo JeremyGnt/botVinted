@@ -114,14 +114,15 @@ Implémentez `CatalogProvider` dans `packages/catalog-provider` :
 interface CatalogProvider {
   readonly name: string;
   healthCheck(): Promise<ProviderHealth>;
-  getFilterDefinitions(market: string): Promise<FilterDefinition[]>;
+  getFilterDefinitions(market: string): Promise<VintedFilterCatalog>;
+  searchBrands(market: string, query: string): Promise<VintedBrandOption[]>;
   baseline(search: SavedSearch): Promise<ProviderSearchResult>;
   search(search: SavedSearch, cursor?: string): Promise<ProviderSearchResult>;
   close?(): Promise<void>;
 }
 ```
 
-Chaque annonce doit fournir un identifiant externe stable, `publishedAt`, une URL HTTPS et une politique `mediaCacheAllowed`. Les filtres exposés par `getFilterDefinitions` construisent automatiquement le formulaire mobile.
+Chaque annonce doit fournir un identifiant externe stable, `publishedAt`, une URL HTTPS et une politique `mediaCacheAllowed`. Le catalogue de filtres est récupéré dynamiquement depuis Vinted France : arborescence complète des catégories, groupes de tailles et couleurs. La recherche de marques interroge aussi le catalogue Vinted à la demande.
 
 ### Provider Vinted Playwright Stealth
 
@@ -140,7 +141,7 @@ PROVIDER_TIMEOUT_SECONDS=60
 POLL_INTERVAL_SECONDS=20
 ```
 
-Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Le texte, la catégorie, l’état, l’ordre et les bornes de prix sont envoyés au catalogue avec les paramètres Vinted ; les marques et tailles retenues sont ensuite vérifiées sur les champs réellement présents dans les cartes.
+Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Les mots-clés, la catégorie, les marques, les tailles, l’état, les couleurs et les bornes de prix sont envoyés avec les identifiants et paramètres natifs du catalogue Vinted.
 
 La cadence de 20 secondes suit la limite autorisée. Le worker mesure la durée de collecte et la latence p50/p95, applique un timeout configurable et un backoff jusqu’à 15 minutes.
 

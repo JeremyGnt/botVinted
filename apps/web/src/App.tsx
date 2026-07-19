@@ -136,6 +136,7 @@ function Toast() {
 
 function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unknown>; children: ReactNode }) {
   const [distance, setDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const startY = useRef(0);
   const refreshing = useRef(false);
   const spring = useRef<(() => void) | null>(null);
@@ -159,14 +160,17 @@ function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unkno
   const onTouchEnd = () => {
     if (distance > 54 && !refreshing.current) {
       refreshing.current = true;
+      setIsRefreshing(true);
       settle(54, 0.8, 0.3, () => {
-        void onRefresh().finally(() => { refreshing.current = false; settle(0); });
+        void onRefresh().finally(() => { refreshing.current = false; setIsRefreshing(false); settle(0); });
       });
     } else settle(0);
     startY.current = 0;
   };
   return <div className="pull-surface" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-    <div className={`pull-indicator ${distance > 54 ? "ready" : ""}`} style={{ height: distance }}><Icon name="refresh"/></div>{children}
+    <div className={`pull-indicator ${distance > 54 ? "ready" : ""} ${isRefreshing ? "refreshing" : ""}`} style={{ height: distance }} aria-live="polite" aria-label={isRefreshing ? "Actualisation en cours" : undefined}>
+      <Icon name="refresh"/>
+    </div>{children}
   </div>;
 }
 
@@ -393,7 +397,7 @@ function SearchModal() {
     if (!sizeGroupId && definitions.data?.sizeGroups[0]) setSizeGroupId(definitions.data.sizeGroups[0].value);
     if (!categoryLabel && filters.category) {
       const selected = definitions.data?.categories.find((category) => category.value === filters.category);
-      if (selected) setCategoryLabel(selected.label);
+      if (selected) setCategoryLabel(selected.path.join(" › "));
     }
   }, [definitions.data, sizeGroupId, categoryLabel, filters.category]);
   useEffect(() => {
@@ -480,7 +484,7 @@ function SearchModal() {
   };
   const selectCategory = (category: VintedCategoryOption) => {
     setFilters((current) => ({ ...current, category: category.value }));
-    setCategoryLabel(category.label);
+    setCategoryLabel(category.path.join(" › "));
     setStepError("");
   };
   const toggleOption = (
@@ -566,7 +570,7 @@ function SearchModal() {
         return <label className="wizard-field">Mots-clés<div className="input-with-icon"><Icon name="search" size={19}/><input value={query} onChange={(event) => { const normalized = event.target.value.replace(/\s+/g, " ").replace(/^ /, ""); if (!normalized.trim() || normalized.trim().split(" ").length <= 2) setQuery(normalized); }} placeholder="Ex. veste vintage" maxLength={80} autoFocus/></div><small>{wordCount}/2 mots · envoyés dans la barre de recherche Vinted.</small></label>;
       }
       case "summary":
-        return <div className="wizard-summary"><div className="summary-list"><span><small>Titre</small><strong>{name}</strong></span><span><small>Type de produit</small><strong>{categoryLabel || selectedCategory?.label}</strong></span><span><small>Tailles</small><strong>{filters.sizes.map((id) => sizeLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Marques</small><strong>{filters.brands.map((id) => brandLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>État</small><strong>{filters.conditions.map((id) => conditionLabels[id] ?? id).join(", ") || "Tous"}</strong></span><span><small>Couleurs</small><strong>{filters.colors.map((id) => colorLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Prix</small><strong>{filters.minPrice === undefined && filters.maxPrice === undefined ? "Tous" : `${filters.minPrice ?? 0} € – ${filters.maxPrice === undefined ? "sans limite" : `${filters.maxPrice} €`}`}</strong></span><span><small>Mots-clés</small><strong>{query || "Aucun"}</strong></span></div><fieldset><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset><label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label></div>;
+        return <div className="wizard-summary"><div className="summary-list"><span><small>Titre</small><strong>{name}</strong></span><span><small>Type de produit</small><strong>{categoryLabel || selectedCategory?.path.join(" › ")}</strong></span><span><small>Tailles</small><strong>{filters.sizes.map((id) => sizeLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Marques</small><strong>{filters.brands.map((id) => brandLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>État</small><strong>{filters.conditions.map((id) => conditionLabels[id] ?? id).join(", ") || "Tous"}</strong></span><span><small>Couleurs</small><strong>{filters.colors.map((id) => colorLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Prix</small><strong>{filters.minPrice === undefined && filters.maxPrice === undefined ? "Tous" : `${filters.minPrice ?? 0} € – ${filters.maxPrice === undefined ? "sans limite" : `${filters.maxPrice} €`}`}</strong></span><span><small>Mots-clés</small><strong>{query || "Aucun"}</strong></span></div><fieldset><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset><label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label></div>;
     }
   };
   return <div className="modal-backdrop" ref={backdropRef} role="presentation"><section ref={modalRef} className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>

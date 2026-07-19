@@ -492,6 +492,8 @@ img { display: block; max-width: 100%; }
 .pull-indicator .icon { transform: rotate(0); }
 .pull-indicator.ready { color: var(--accent); }
 .pull-indicator.ready .icon { transform: rotate(180deg); }
+.pull-indicator.refreshing { color: var(--accent); }
+.pull-indicator.refreshing .icon { animation: spin 0.8s linear infinite; }
 
 .guardian-summary {
   display: flex;
@@ -2077,4 +2079,25 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   .vinted-colors, .price-range { grid-template-columns: 1fr; }
   .wizard-actions { gap: .35rem; }
   .wizard-actions .primary-button { min-width: 6.5rem; }
+}
+
+/* Appearance controls remain calm on a long press. */
+.theme-options button:active { transform: none !important; }
+.theme-options .theme-preview { border: 0; }
+
+/* Health metrics keep only their internal dividers. */
+.status-grid {
+  gap: 0;
+  padding: 0;
+  background: transparent;
+}
+.status-grid > div { border: 0; }
+.status-grid > div:nth-child(odd) { border-right: 1px solid var(--separator); }
+.status-grid > div:nth-child(n + 3) { border-top: 1px solid var(--separator); }
+
+/* A light desktop workspace stays plain white instead of using the mobile canvas texture. */
+@media (min-width: 64rem) {
+  :root[data-theme="light"] { --canvas: #fff; --canvas-deep: #fff; }
+  :root[data-theme="light"] body { background: #fff; }
+  :root[data-theme="light"] body::before { display: none; }
 }
