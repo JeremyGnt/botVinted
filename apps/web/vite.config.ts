@@ -30,14 +30,14 @@ export default defineConfig({
         theme_color: "#f7f7f5",
         categories: ["shopping", "utilities"],
         icons: [
-          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-          { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+          { src: "/icons/icon-192.png?v=2", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icons/icon-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/icons/icon-maskable-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "maskable" }
         ],
         shortcuts: [
-          { name: "Nouvelles annonces", short_name: "Feed", url: "/?tab=feed", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-          { name: "Mes recherches", short_name: "Recherches", url: "/?tab=searches", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-          { name: "Nouvelle recherche", short_name: "Ajouter", url: "/?tab=searches&create=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] }
+          { name: "Nouvelles annonces", short_name: "Feed", url: "/?tab=feed", icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192" }] },
+          { name: "Mes recherches", short_name: "Recherches", url: "/?tab=searches", icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192" }] },
+          { name: "Nouvelle recherche", short_name: "Ajouter", url: "/?tab=searches&create=1", icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192" }] }
         ]
       },
       injectManifest: {

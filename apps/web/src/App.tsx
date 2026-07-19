@@ -49,6 +49,16 @@ function relativeDate(iso: string) {
   return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(iso));
 }
 
+function conditionLabel(condition?: string) {
+  return ({
+    new: "Neuf avec étiquette",
+    new_without_tags: "Neuf sans étiquette",
+    very_good: "Très bon état",
+    good: "Bon état",
+    satisfactory: "Satisfaisant"
+  } as Record<string, string>)[condition ?? ""] ?? condition ?? "—";
+}
+
 function rubberband(overshoot: number, dimension: number, constant = 0.55) {
   return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
 }
@@ -198,7 +208,7 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
       <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div></div>
       <div className="card-content">
         <div className="card-title"><span>{item.title}</span><Icon name="chevron" size={20}/></div>
-        <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition === "very_good" ? "Très bon état" : "Bon état"].filter(Boolean).join(" · ")}</span></div>
+        <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition && conditionLabel(item.condition)].filter(Boolean).join(" · ")}</span></div>
       </div>
     </button>
     <div className="card-actions"><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (!item.isRead) markRead.mutate(true); }}>Voir l’article sur Vinted <Icon name="external" size={17}/></a></div>
@@ -222,7 +232,7 @@ function FeedPage({ navigate }: { navigate: (path: string) => void }) {
     </section>
     {feed.isLoading && <CardSkeletons/>}
     {feed.isError && <ErrorState message="Le feed n’a pas pu être actualisé." retry={() => void feed.refetch()}/>} 
-    {!feed.isLoading && !feed.isError && !items.length && <EmptyState icon="feed" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
+    {!feed.isLoading && !feed.isError && !items.length && <EmptyState variant="feed" icon="feed" eyebrow="À l’écoute" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
     <section className="feed-list">{items.map((item) => <FeedCard key={item.id} item={item} navigate={navigate}/>)}</section>
     {feed.isFetchingNextPage && <CardSkeletons count={1}/>}
     {feed.hasNextPage && !feed.isFetchingNextPage && <button className="load-more" onClick={() => void feed.fetchNextPage()}>Afficher plus</button>}
@@ -233,8 +243,21 @@ function CardSkeletons({ count = 2 }: { count?: number }) {
   return <section className="feed-list" aria-label="Chargement" aria-busy="true">{Array.from({ length: count }, (_, id) => <div className="feed-card skeleton-card" key={id}><div className="skeleton image"/><div className="skeleton-lines"><span/><span/><span/></div></div>)}</section>;
 }
 
-function EmptyState({ icon, title, text }: { icon: IconName; title: string; text: string }) {
-  return <div className="empty-state"><div><Icon name={icon} size={32}/></div><h2>{title}</h2><p>{text}</p></div>;
+function EmptyState({ variant, icon, eyebrow, title, text, action }: {
+  variant: "feed" | "searches";
+  icon: IconName;
+  eyebrow: string;
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
+  return <section className={`empty-state empty-state--${variant}`} aria-labelledby={`${variant}-empty-title`}>
+    <div className="empty-state-icon"><Icon name={icon} size={30}/></div>
+    <p className="empty-state-eyebrow">{eyebrow}</p>
+    <h2 id={`${variant}-empty-title`}>{title}</h2>
+    <p className="empty-state-copy">{text}</p>
+    {action && <div className="empty-state-action">{action}</div>}
+  </section>;
 }
 
 function ErrorState({ message, retry }: { message: string; retry: () => void }) {
@@ -261,7 +284,14 @@ function SearchesPage() {
   const searches = useQuery({ queryKey: ["searches"], queryFn: () => apiFetch<SavedSearch[]>("/api/searches"), refetchInterval: 30_000 });
   return <>
     {searches.isLoading && <div className="search-list"><div className="search-card skeleton-card"/><div className="search-card skeleton-card"/></div>}
-    {!searches.isLoading && !searches.data?.length && <EmptyState icon="search" title="Créez votre premier radar" text="Combinez mots-clés, exclusions, marques, tailles et prix."/>}
+    {!searches.isLoading && !searches.data?.length && <EmptyState
+      variant="searches"
+      icon="search"
+      eyebrow="Vos recherches"
+      title="Créez votre premier radar"
+      text="Reprenez les filtres essentiels de Vinted : catégorie, marque, taille, état et prix."
+      action={<button type="button" className="primary-button empty-state-button" onClick={() => openSearchModal()}><Icon name="plus" size={18}/>Créer un radar</button>}
+    />}
     <section className="search-list">{searches.data?.map((search) => <SearchCard key={search.id} search={search} onEdit={() => openSearchModal(search)}/>)}</section>
   </>;
 }
@@ -279,9 +309,6 @@ function SearchModal() {
   const sheetGesture = useRef<{ startY: number; origin: number; current: number; history: Array<{ y: number; time: number }> } | null>(null);
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
-  const [includes, setIncludes] = useState("");
-  const [excludes, setExcludes] = useState("");
-  const [includeMode, setIncludeMode] = useState<"all" | "any">("all");
   const [color, setColor] = useState(colors[0]!);
   const [enabled, setEnabled] = useState(true);
   const [filters, setFilters] = useState<SearchFilters>(emptyFilters);
@@ -289,8 +316,7 @@ function SearchModal() {
   useEffect(() => {
     if (!searchModalOpen) return;
     setName(editingSearch?.name ?? ""); setQuery(editingSearch?.query ?? "");
-    setIncludes(editingSearch?.includeTerms.join(", ") ?? ""); setExcludes(editingSearch?.excludeTerms.join(", ") ?? "");
-    setIncludeMode(editingSearch?.includeMode ?? "all"); setColor(editingSearch?.color ?? colors[0]!); setEnabled(editingSearch?.enabled ?? true);
+    setColor(editingSearch?.color ?? colors[0]!); setEnabled(editingSearch?.enabled ?? true);
     setFilters(editingSearch ? structuredClone(editingSearch.filters) : structuredClone(emptyFilters)); setSection("essentials");
   }, [searchModalOpen, editingSearch]);
   useEffect(() => {
@@ -379,22 +405,20 @@ function SearchModal() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     mutation.mutate({
-      name, query, includeTerms: includes.split(",").map((value) => value.trim()).filter(Boolean), includeMode,
-      excludeTerms: excludes.split(",").map((value) => value.trim()).filter(Boolean), market: "FR", enabled, color, filters
+      name, query, includeTerms: [], includeMode: "all", excludeTerms: [], market: "FR", enabled, color, filters
     });
   };
   return <div className="modal-backdrop" ref={backdropRef} role="presentation"><section ref={modalRef} className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
     <div className="sheet-handle-zone" onPointerDown={onSheetPointerDown} onPointerMove={onSheetPointerMove} onPointerUp={onSheetPointerUp} onPointerCancel={onSheetPointerUp}><div className="sheet-handle"/></div><header><button className="icon-button" onClick={dismissModal} aria-label="Fermer"><Icon name="close"/></button><div><p className="eyebrow">Radar personnel</p><h2>{editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}</h2></div><button className="save-top" form="search-form" type="submit" disabled={mutation.isPending}>Enregistrer</button></header>
-    <div className="modal-tabs"><button className={section === "essentials" ? "active" : ""} onClick={() => setSection("essentials")}>Essentiel</button><button className={section === "filters" ? "active" : ""} onClick={() => setSection("filters")}>Filtres avancés</button></div>
+    <div className="modal-tabs"><button className={section === "essentials" ? "active" : ""} onClick={() => setSection("essentials")}>Essentiel</button><button className={section === "filters" ? "active" : ""} onClick={() => setSection("filters")}>Filtres Vinted</button></div>
     <form id="search-form" onSubmit={submit}>
       {section === "essentials" ? <>
         <label>Nom du radar<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Salomon XT-6 sous 100 €" minLength={2} maxLength={80} required autoFocus/></label>
-        <label>Recherche principale<div className="input-with-icon"><Icon name="search" size={19}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Mots recherchés"/></div></label>
-        <fieldset><legend>Mots-clés obligatoires</legend><div className="inline-control"><select value={includeMode} onChange={(event) => setIncludeMode(event.target.value as "all" | "any")}><option value="all">Tous</option><option value="any">Au moins un</option></select><input value={includes} onChange={(event) => setIncludes(event.target.value)} placeholder="gore-tex, noir, homme"/></div><small>Séparez les termes par une virgule.</small></fieldset>
-        <label>Exclusions<input value={excludes} onChange={(event) => setExcludes(event.target.value)} placeholder="enfant, abîmé, réplique"/><small>Comparaison sans casse ni accents sur le titre et la description.</small></label>
+        <label>Recherche Vinted<div className="input-with-icon"><Icon name="search" size={19}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ex. Salomon XT-6" maxLength={160}/></div><small>Correspond au champ de recherche du catalogue Vinted.</small></label>
         <fieldset><legend>Couleur du radar</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset>
         <label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label>
       </> : <div className="dynamic-filters">
+        <p className="filter-note">Filtres officiels les plus utilisés sur Vinted, avec les annonces les plus récentes en premier.</p>
         {definitions.isLoading && <FilterSkeleton/>}
         {definitions.data?.map((definition) => <DynamicFilter key={definition.key} definition={definition} filters={filters} setFilter={setFilter}/>) }
       </div>}
@@ -482,7 +506,7 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/></div><DetailSkeleton/></main>;
   if (!item.data) return <main className="detail-page"><ErrorState message="Cette annonce n’est plus disponible." retry={() => void item.refetch()}/></main>;
   const data = item.data;
-  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{data.condition === "very_good" ? "Très bon" : "Bon"}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
+  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{conditionLabel(data.condition)}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
 }
 
 function DetailSkeleton() { return <div className="detail-skeleton" aria-label="Chargement de l’annonce" aria-busy="true"><div className="skeleton image"/><section><i className="skeleton tag"/><i className="skeleton title"/><i className="skeleton price"/><div className="skeleton-facts">{[0, 1, 2, 3].map((id) => <i className="skeleton" key={id}/>)}</div><i className="skeleton description"/><i className="skeleton description short"/></section></div>; }
@@ -496,7 +520,78 @@ function OpenRedirect({ id, navigate }: { id: string; navigate: (path: string) =
 function BottomNav() {
   const { tab, setTab } = useUiStore();
   const tabs: Array<{ id: AppTab; label: string; icon: IconName }> = [{ id: "feed", label: "Feed", icon: "feed" }, { id: "searches", label: "Recherches", icon: "search" }, { id: "settings", label: "Réglages", icon: "settings" }];
-  return <nav className="bottom-nav" aria-label="Navigation principale">{tabs.map((item) => <button key={item.id} className={tab === item.id ? "active" : ""} aria-current={tab === item.id ? "page" : undefined} onClick={() => setTab(item.id)}><Icon name={item.icon}/><span>{item.label}</span></button>)}</nav>;
+  const activeIndex = tabs.findIndex((item) => item.id === tab);
+  const [sliderPosition, setSliderPosition] = useState(activeIndex * 100);
+  const position = useRef(activeIndex * 100);
+  const spring = useRef<(() => void) | null>(null);
+  const gesture = useRef({ pointerId: -1, startX: 0, startPosition: 0, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
+  const suppressClick = useRef(false);
+  const locallySelected = useRef<number | null>(null);
+
+  const updateSlider = (value: number) => {
+    position.current = value;
+    setSliderPosition(value);
+  };
+  const animateTo = (target: number, velocity = 0) => {
+    spring.current?.();
+    spring.current = springValue({ from: position.current, target, velocity, damping: velocity ? 0.88 : 1, response: 0.32, onUpdate: updateSlider });
+  };
+  const selectIndex = (index: number, velocity = 0) => {
+    const next = Math.max(0, Math.min(tabs.length - 1, index));
+    animateTo(next * 100, velocity);
+    locallySelected.current = next;
+    setTab(tabs[next]!.id);
+  };
+
+  useEffect(() => {
+    if (locallySelected.current === activeIndex) {
+      locallySelected.current = null;
+      return;
+    }
+    animateTo(activeIndex * 100);
+  // The selected tab is the source of truth when navigation changes outside this control.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex]);
+  useEffect(() => () => spring.current?.(), []);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    spring.current?.();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const now = performance.now();
+    gesture.current = { pointerId: event.pointerId, startX: event.clientX, startPosition: position.current, lastX: event.clientX, lastTime: now, velocity: 0, dragging: false };
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const current = gesture.current;
+    if (current.pointerId !== event.pointerId) return;
+    const delta = event.clientX - current.startX;
+    if (!current.dragging && Math.abs(delta) < 8) return;
+    current.dragging = true;
+    const width = Math.max(1, event.currentTarget.getBoundingClientRect().width - 11.2);
+    const raw = current.startPosition + delta / (width / tabs.length) * 100;
+    const bounded = raw < 0 ? rubberband(raw, 100) : raw > 200 ? 200 + rubberband(raw - 200, 100) : raw;
+    const now = performance.now();
+    const elapsed = Math.max(1, now - current.lastTime);
+    current.velocity = (event.clientX - current.lastX) / elapsed * 1000 / (width / tabs.length) * 100;
+    current.lastX = event.clientX;
+    current.lastTime = now;
+    updateSlider(bounded);
+  };
+  const finishGesture = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
+    const current = gesture.current;
+    if (current.pointerId !== event.pointerId) return;
+    gesture.current.pointerId = -1;
+    if (!current.dragging) return;
+    suppressClick.current = true;
+    window.setTimeout(() => { suppressClick.current = false; }, 0);
+    const endpoint = cancelled ? position.current : position.current + project(current.velocity, 0.99);
+    selectIndex(Math.round(Math.max(0, Math.min(200, endpoint)) / 100), current.velocity);
+  };
+
+  return <nav className="bottom-nav" aria-label="Navigation principale" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishGesture} onPointerCancel={(event) => finishGesture(event, true)} style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}>
+    <span className="bottom-nav-slider" aria-hidden/>
+    {tabs.map((item, index) => <button key={item.id} className={tab === item.id ? "active" : ""} aria-current={tab === item.id ? "page" : undefined} onClick={(event) => { if (suppressClick.current) { event.preventDefault(); return; } selectIndex(index); }}><Icon name={item.icon}/><span>{item.label}</span></button>)}
+  </nav>;
 }
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {

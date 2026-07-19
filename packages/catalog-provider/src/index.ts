@@ -36,7 +36,8 @@ const filterDefinitions: FilterDefinition[] = [
   },
   {
     key: "conditions", label: "État", type: "multi", options: [
-      { value: "new", label: "Neuf avec étiquette" }, { value: "very_good", label: "Très bon état" },
+      { value: "new", label: "Neuf avec étiquette" }, { value: "new_without_tags", label: "Neuf sans étiquette" },
+      { value: "very_good", label: "Très bon état" },
       { value: "good", label: "Bon état" }, { value: "satisfactory", label: "Satisfaisant" }
     ]
   },
@@ -86,6 +87,13 @@ const VINTED_CATEGORY_PATHS: Record<string, string> = {
   men: "/catalog/5-men",
   kids: "/catalog/1193-kids",
   home: "/catalog/1918-home"
+};
+const VINTED_STATUS_IDS: Record<string, string> = {
+  new: "6",
+  new_without_tags: "1",
+  very_good: "2",
+  good: "3",
+  satisfactory: "4"
 };
 
 interface RawVintedCard {
@@ -178,10 +186,25 @@ function httpUrl(value: string | undefined): string | undefined {
 function normalizeCondition(value: string | undefined): string | undefined {
   const condition = normalizeSearchText(value ?? "");
   if (condition.includes("neuf avec etiquette")) return "new";
-  if (condition.includes("neuf sans etiquette") || condition.includes("tres bon etat")) return "very_good";
+  if (condition.includes("neuf sans etiquette")) return "new_without_tags";
+  if (condition.includes("tres bon etat")) return "very_good";
   if (condition.includes("bon etat")) return "good";
   if (condition.includes("satisfaisant")) return "satisfactory";
   return undefined;
+}
+
+export function buildVintedSearchUrl(search: SavedSearch): string {
+  const url = new URL(search.filters.category ? VINTED_CATEGORY_PATHS[search.filters.category]! : "/catalog", VINTED_ORIGIN);
+  if (search.query.trim()) url.searchParams.set("search_text", search.query.trim());
+  url.searchParams.set("order", "newest_first");
+  if (search.filters.minPrice !== undefined) url.searchParams.set("price_from", String(search.filters.minPrice));
+  if (search.filters.maxPrice !== undefined) url.searchParams.set("price_to", String(search.filters.maxPrice));
+  url.searchParams.set("currency", search.filters.currency || "EUR");
+  for (const condition of search.filters.conditions) {
+    const statusId = VINTED_STATUS_IDS[condition];
+    if (statusId) url.searchParams.append("status_ids[]", statusId);
+  }
+  return url.toString();
 }
 
 export class VintedPlaywrightProvider implements CatalogProvider {
@@ -280,15 +303,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   }
 
   private searchUrl(search: SavedSearch): string {
-    const url = new URL(search.filters.category ? VINTED_CATEGORY_PATHS[search.filters.category]! : "/catalog", VINTED_ORIGIN);
-    const allTerms = search.includeMode === "all" ? search.includeTerms : [];
-    const searchText = [search.query, ...allTerms].map((part) => part.trim()).filter(Boolean).join(" ");
-    if (searchText) url.searchParams.set("search_text", searchText);
-    url.searchParams.set("order", "newest_first");
-    if (search.filters.minPrice !== undefined) url.searchParams.set("price_from", String(search.filters.minPrice));
-    if (search.filters.maxPrice !== undefined) url.searchParams.set("price_to", String(search.filters.maxPrice));
-    url.searchParams.set("currency", search.filters.currency || "EUR");
-    return url.toString();
+    return buildVintedSearchUrl(search);
   }
 
   private async navigateAndExtract(search: SavedSearch): Promise<ProviderSearchResult> {

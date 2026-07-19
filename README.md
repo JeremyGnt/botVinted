@@ -140,7 +140,7 @@ PROVIDER_TIMEOUT_SECONDS=60
 POLL_INTERVAL_SECONDS=20
 ```
 
-Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Le texte, l’ordre et les bornes de prix sont envoyés au catalogue ; les autres filtres sont appliqués localement sur les champs réellement présents dans les cartes.
+Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Le texte, la catégorie, l’état, l’ordre et les bornes de prix sont envoyés au catalogue avec les paramètres Vinted ; les marques et tailles retenues sont ensuite vérifiées sur les champs réellement présents dans les cartes.
 
 La cadence de 20 secondes suit la limite autorisée. Le worker mesure la durée de collecte et la latence p50/p95, applique un timeout configurable et un backoff jusqu’à 15 minutes.
 

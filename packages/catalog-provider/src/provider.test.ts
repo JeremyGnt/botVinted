@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CatalogItem, SavedSearch } from "@pga/contracts";
-import { createCatalogProvider, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
+import { buildVintedSearchUrl, createCatalogProvider, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -29,6 +29,29 @@ describe("matching du provider", () => {
 
   it("assimile tshirt et T-shirt", () => {
     expect(itemMatchesSearch({ ...item, title: "T-shirt neuf" }, { ...search, query: "tshirt", includeTerms: [] })).toBe(true);
+  });
+
+  it("expose uniquement le socle de filtres Vinted retenu", async () => {
+    const provider = new VintedPlaywrightProvider();
+    const definitions = await provider.getFilterDefinitions("FR");
+    expect(definitions.map(({ key }) => key)).toEqual(["category", "brands", "sizes", "conditions", "minPrice", "maxPrice"]);
+    expect(definitions.find(({ key }) => key === "conditions")?.options?.map(({ label }) => label)).toEqual([
+      "Neuf avec étiquette", "Neuf sans étiquette", "Très bon état", "Bon état", "Satisfaisant"
+    ]);
+    await provider.close();
+  });
+
+  it("traduit les états et les prix dans les paramètres natifs Vinted", () => {
+    const url = new URL(buildVintedSearchUrl({
+      ...search,
+      includeTerms: ["filtre non Vinted"],
+      query: "veste Nike",
+      filters: { ...search.filters, conditions: ["new_without_tags", "very_good"] }
+    }));
+    expect(url.searchParams.get("search_text")).toBe("veste Nike");
+    expect(url.searchParams.getAll("status_ids[]")).toEqual(["1", "2"]);
+    expect(url.searchParams.get("price_from")).toBe("10");
+    expect(url.searchParams.get("price_to")).toBe("30");
   });
 
   it("exige la confirmation d’autorisation avant d’activer Vinted", () => {

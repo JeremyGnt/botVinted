@@ -703,6 +703,7 @@ img { display: block; max-width: 100%; }
 .toggle-row div { display: grid; gap: 0.18rem; }
 .toggle-row span:not(.switch):not(.switch span) { color: var(--tertiary); font-size: 0.6875rem; line-height: 1.4; font-weight: 450; }
 .dynamic-filters { display: grid; gap: 1.1rem; }
+.filter-note { margin: 0; color: var(--tertiary); font-size: 0.75rem; line-height: 1.45; }
 .filter-chips { display: flex; flex-wrap: wrap; gap: 0.48rem; }
 .filter-chips button {
   min-height: 2.45rem;
@@ -1258,20 +1259,36 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   box-shadow: 0 .8rem 2.8rem rgba(12, 17, 15, .17), inset 0 1px rgba(255,255,255,.7);
   -webkit-backdrop-filter: blur(1.4rem) saturate(155%);
   backdrop-filter: blur(1.4rem) saturate(155%);
+  touch-action: pan-y;
+  isolation: isolate;
+}
+.bottom-nav-slider {
+  position: absolute;
+  z-index: 0;
+  top: .35rem;
+  bottom: .35rem;
+  left: .35rem;
+  width: calc((100% - .7rem) / 3);
+  border-radius: 1.12rem;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  transform: translate3d(var(--nav-slider-position), 0, 0);
+  will-change: transform;
+  pointer-events: none;
 }
 .bottom-nav button {
   position: relative;
+  z-index: 1;
   min-height: 3.05rem;
   gap: .24rem;
   border-radius: 1.12rem;
   color: var(--tertiary);
   font-size: .66rem;
   font-weight: 730;
-  transition: color 180ms ease, background-color 180ms ease;
+  transition: color 150ms ease;
 }
 .bottom-nav button::before { display: none; }
 .bottom-nav button.active {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+  background: transparent;
   color: var(--text);
 }
 .bottom-nav button .icon { transition: transform 180ms cubic-bezier(.2,.8,.2,1); }
@@ -1593,6 +1610,113 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .bottom-nav button.active { background: #d1d1d6; color: #1d1d1f; }
 .bottom-nav button.active .icon { stroke-width: 2.1; }
 :root[data-theme="dark"] .bottom-nav button.active { background: #636366; color: #ffffff; }
+
+/* The active surface is a single, draggable element rather than three jumping button fills. */
+.bottom-nav button.active,
+:root[data-theme="dark"] .bottom-nav button.active { background: transparent; }
+.bottom-nav-slider { background: #d1d1d6; }
+:root[data-theme="dark"] .bottom-nav-slider { background: #636366; }
+
+@media (min-width: 76rem) {
+  .bottom-nav-slider {
+    top: .45rem;
+    bottom: auto;
+    left: .45rem;
+    width: calc(100% - .9rem);
+    height: 3.5rem;
+    transform: translate3d(0, var(--nav-slider-position), 0);
+  }
+}
+
+/* Listing cards keep their normal surface on hover. */
+.feed-card:hover, .feed-card:focus-within {
+  opacity: 1;
+  filter: none;
+  background: var(--surface);
+}
+
+/* A short press compresses the search switch before the state changes. */
+.switch > span {
+  transition: background-color 160ms ease, transform 110ms ease, box-shadow 160ms ease;
+}
+.switch:active > span {
+  transform: scale(.9);
+  box-shadow: 0 0 0 .2rem color-mix(in srgb, #22a06b 18%, transparent);
+}
+.switch:active > span::after {
+  box-shadow: 0 .08rem .25rem rgba(0,0,0,.22);
+}
+.switch input:focus-visible + span {
+  outline: .18rem solid color-mix(in srgb, #22a06b 48%, transparent);
+  outline-offset: .14rem;
+}
+
+/* Empty views share one visual anchor, so their message never jumps between tabs. */
+.empty-state {
+  --empty-context-height: 4.45rem;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  min-height: min(28rem, calc(100dvh - 16rem));
+  padding: 3.3rem 1.5rem 2rem;
+  text-align: center;
+}
+.empty-state--searches { margin-top: var(--empty-context-height); }
+.tab-searches .empty-state--searches { margin-top: calc(var(--empty-context-height) + .25rem); }
+.empty-state > .empty-state-icon {
+  position: relative;
+  width: 4.5rem;
+  height: 4.5rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 1.45rem;
+  background: color-mix(in srgb, var(--accent-soft) 66%, var(--surface));
+  color: var(--accent-strong);
+  box-shadow: 0 .8rem 2rem color-mix(in srgb, var(--accent) 12%, transparent), inset 0 1px rgba(255,255,255,.78);
+}
+.empty-state-icon::before {
+  content: "";
+  position: absolute;
+  inset: -.55rem;
+  z-index: -1;
+  border-radius: 1.8rem;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  filter: blur(.6rem);
+}
+.empty-state .empty-state-eyebrow {
+  margin: 1.35rem 0 .35rem;
+  color: var(--accent-strong);
+  font-size: .67rem;
+  font-weight: 760;
+  letter-spacing: .09em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+.empty-state h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.28rem;
+  line-height: 1.18;
+  letter-spacing: -.025em;
+}
+.empty-state .empty-state-copy {
+  max-width: 20rem;
+  margin: .55rem 0 0;
+  color: var(--secondary);
+  font-size: .84rem;
+  line-height: 1.5;
+}
+.empty-state-action { margin-top: 1.25rem; }
+.empty-state-button { min-height: 2.8rem; padding-inline: 1rem; }
+
+@media (max-width: 28rem) {
+  .empty-state { --empty-context-height: 4.25rem; padding-top: 2.75rem; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .empty-state > .empty-state-icon { background: var(--surface-raised); }
+}
 
 /* VintBot's mark stays deliberately monochrome in every theme. */
 .brand-glyph, .app-footer-mark { border-color: #e5e5e5; background: #fff; color: #000; }
