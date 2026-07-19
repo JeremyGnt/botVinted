@@ -8,7 +8,7 @@ test("affiche le radar et permet de créer une recherche", async ({ page }, test
   await page.goto("/?tab=searches");
   await expect(page.getByRole("button", { name: "Recherches" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "Ajouter" }).click();
-  await page.getByLabel("Nom de l’alerte").fill(searchName);
+  await page.getByLabel("Nom de ton alerte").fill(searchName);
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Femmes", exact: true }).click();
   await page.getByRole("button", { name: "Vêtements", exact: true }).click();

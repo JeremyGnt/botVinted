@@ -315,9 +315,9 @@ const emptyFilters: SearchFilters = { brands: [], sizes: [], conditions: [], col
 const colors = ["#54D6B7", "#6FA8FF", "#AA8BFA", "#FF9E72", "#F1C75B", "#EC7E9C"];
 
 const searchWizardSteps = [
-  { id: "name", title: "Titre de l’alerte", description: "Donnez un nom reconnaissable à votre alerte." },
-  { id: "category", title: "Type de produit", description: "Parcourez toutes les catégories et sous-catégories Vinted." },
-  { id: "sizes", title: "Tailles", description: "Choisissez un groupe, puis une ou plusieurs tailles Vinted." },
+  { id: "name", title: "Ton alerte", description: "Donnez un nom reconnaissable à votre alerte." },
+  { id: "category", title: "Catégories", description: "" },
+  { id: "sizes", title: "Taille", description: "" },
   { id: "brands", title: "Marques", description: "Recherchez une marque dans le catalogue Vinted." },
   { id: "conditions", title: "État", description: "Sélectionnez un ou plusieurs états proposés par Vinted." },
   { id: "colors", title: "Couleurs", description: "Sélectionnez les couleurs Vinted à surveiller." },
@@ -342,14 +342,48 @@ function categoryTrail(categories: VintedCategoryOption[], id?: string): VintedC
   return trail;
 }
 
+function sizeGroupForCategory(sizeGroups: VintedFilterCatalog["sizeGroups"], category?: VintedCategoryOption) {
+  if (!category) return undefined;
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const path = normalize(category.path.join(" "));
+  const root = normalize(category.path[0] ?? "");
+  const findDescription = (pattern: RegExp) => sizeGroups.find((group) => pattern.test(normalize(group.description ?? "")));
+  const isChild = /enfant|bebe/.test(root);
+  const isMan = /homme/.test(root);
+
+  if (/chaussure|basket|botte|sandale|mocassin|sneaker/.test(path)) {
+    if (isChild) return findDescription(/chaussures pour enfants/);
+    if (isMan) return findDescription(/^chaussures hommes$/);
+    return findDescription(/^chaussures$/);
+  }
+  if (/soutien.gorge/.test(path)) return findDescription(/soutiens.gorge/);
+  if (isMan && /pantalon|jean/.test(path)) return findDescription(/pantalons homme/);
+  if (isMan && /chemise/.test(path)) return findDescription(/chemises homme/);
+  if (isMan && /costume|blazer/.test(path)) return findDescription(/vestes de costume/);
+  if (/bague/.test(path)) return sizeGroups.find((group) => group.value === "52") ?? findDescription(/^bagues$/);
+  if (/montre/.test(path)) return findDescription(/^montres$/);
+  if (/chapeau|bonnet|casquette/.test(path)) return findDescription(isChild ? /chapeaux enfant/ : /chapeaux adulte/);
+  if (/ceinture/.test(path)) return findDescription(isChild ? /ceintures enfant/ : isMan ? /ceintures homme/ : /ceintures femme/);
+  if (/chaussette/.test(path)) return findDescription(isChild ? /chaussettes enfant/ : isMan ? /chaussettes homme/ : /chaussettes femme/);
+  if (/gant/.test(path)) return findDescription(/gants adulte/);
+  if (/couche/.test(path)) return findDescription(/^couches$/);
+  if (/siege auto/.test(path)) return findDescription(/sieges auto bebe/);
+  if (/coussin/.test(path)) return findDescription(/tailles de coussins/);
+  if (/taie/.test(path)) return findDescription(/taies d.oreiller/);
+  if (/couverture/.test(path)) return findDescription(/tailles de couvertures/);
+  if (/couette/.test(path)) return findDescription(/tailles de couette/);
+  if (/rideau/.test(path)) return findDescription(/longueur de rideau/);
+  if (/lit|literie/.test(path)) return findDescription(isChild ? /literie bebe/ : /^literie$/);
+  if (isChild) return findDescription(/tailles enfants et bebes/);
+  if (isMan) return findDescription(/tailles hommes/);
+  if (/femme/.test(root)) return sizeGroups.find((group) => normalize(group.description ?? "") === "tailles");
+  return undefined;
+}
+
 function SearchModal() {
   const { searchModalOpen, editingSearch, closeSearchModal, showToast } = useUiStore();
   const queryClient = useQueryClient();
   const definitions = useQuery({ queryKey: ["filter-definitions"], queryFn: () => apiFetch<VintedFilterCatalog>("/api/filter-definitions"), enabled: searchModalOpen, staleTime: 60 * 60_000 });
-  const modalRef = useRef<HTMLElement>(null);
-  const backdropRef = useRef<HTMLDivElement>(null);
-  const sheetSpring = useRef<(() => void) | null>(null);
-  const sheetGesture = useRef<{ startY: number; origin: number; current: number; history: Array<{ y: number; time: number }> } | null>(null);
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [color, setColor] = useState(colors[0]!);
@@ -358,7 +392,6 @@ function SearchModal() {
   const [stepIndex, setStepIndex] = useState(0);
   const [stepError, setStepError] = useState("");
   const [categoryParentId, setCategoryParentId] = useState<string>();
-  const [sizeGroupId, setSizeGroupId] = useState("");
   const [brandSearch, setBrandSearch] = useState("");
   const [debouncedBrandSearch, setDebouncedBrandSearch] = useState("");
   const [categoryLabel, setCategoryLabel] = useState("");
@@ -377,7 +410,6 @@ function SearchModal() {
     [categories, categoryParentId]
   );
   const browseTrail = useMemo(() => categoryTrail(categories, categoryParentId), [categories, categoryParentId]);
-  const sizeGroup = definitions.data?.sizeGroups.find((group) => group.value === sizeGroupId) ?? definitions.data?.sizeGroups[0];
   useEffect(() => {
     if (!searchModalOpen) return;
     const metadata = editingSearch?.filters.providerSpecific ?? {};
@@ -386,7 +418,7 @@ function SearchModal() {
     setFilters(editingSearch ? structuredClone(editingSearch.filters) : structuredClone(emptyFilters));
     setCategoryLabel(typeof metadata.categoryLabel === "string" ? metadata.categoryLabel : "");
     setBrandLabels(stringMap(metadata.brandLabels)); setSizeLabels(stringMap(metadata.sizeLabels)); setColorLabels(stringMap(metadata.colorLabels));
-    setStepIndex(0); setStepError(""); setCategoryParentId(undefined); setSizeGroupId(""); setBrandSearch(""); setDebouncedBrandSearch("");
+    setStepIndex(0); setStepError(""); setCategoryParentId(undefined); setBrandSearch(""); setDebouncedBrandSearch("");
   }, [searchModalOpen, editingSearch]);
   useEffect(() => {
     if (!searchModalOpen) return;
@@ -394,28 +426,11 @@ function SearchModal() {
     return () => window.clearTimeout(timer);
   }, [brandSearch, searchModalOpen]);
   useEffect(() => {
-    if (!sizeGroupId && definitions.data?.sizeGroups[0]) setSizeGroupId(definitions.data.sizeGroups[0].value);
     if (!categoryLabel && filters.category) {
       const selected = definitions.data?.categories.find((category) => category.value === filters.category);
       if (selected) setCategoryLabel(selected.path.join(" › "));
     }
-  }, [definitions.data, sizeGroupId, categoryLabel, filters.category]);
-  useEffect(() => {
-    if (!searchModalOpen) return;
-    const frame = requestAnimationFrame(() => {
-      const modal = modalRef.current;
-      if (!modal) return;
-      const start = Math.min(72, modal.getBoundingClientRect().height * 0.12);
-      const apply = (value: number) => {
-        const progress = Math.max(0, Math.min(1, value / Math.max(1, modal.getBoundingClientRect().height)));
-        modal.style.transform = `translate3d(0, ${value}px, 0) scale(${1 - progress * 0.015})`;
-        backdropRef.current?.style.setProperty("--sheet-progress", String(progress));
-      };
-      apply(start);
-      sheetSpring.current = springValue({ from: start, target: 0, damping: 1, response: 0.35, onUpdate: apply });
-    });
-    return () => { cancelAnimationFrame(frame); sheetSpring.current?.(); };
-  }, [searchModalOpen]);
+  }, [definitions.data, categoryLabel, filters.category]);
   const mutation = useMutation({
     mutationFn: (input: CreateSearchInput) => editingSearch
       ? apiFetch(`/api/searches/${editingSearch.id}`, { method: "PATCH", ...jsonBody(input) })
@@ -423,67 +438,9 @@ function SearchModal() {
     onSuccess: () => { showToast(editingSearch ? "Recherche mise à jour" : "Radar créé — baseline en cours"); closeSearchModal(); void queryClient.invalidateQueries({ queryKey: ["searches"] }); },
   });
   if (!searchModalOpen) return null;
-  const applySheetPosition = (value: number) => {
-    const modal = modalRef.current;
-    if (!modal) return;
-    const height = Math.max(1, modal.getBoundingClientRect().height);
-    const progress = Math.max(0, Math.min(1, value / height));
-    modal.style.transform = `translate3d(0, ${value}px, 0) scale(${1 - progress * 0.015})`;
-    modal.style.opacity = String(1 - progress * 0.18);
-    backdropRef.current?.style.setProperty("--sheet-progress", String(progress));
-  };
-  const springSheetTo = (from: number, target: number, velocity = 0, onComplete?: () => void) => {
-    sheetSpring.current?.();
-    sheetSpring.current = springValue({
-      from, target, velocity,
-      damping: Math.abs(velocity) > 120 ? 0.8 : 1,
-      response: Math.abs(velocity) > 120 ? 0.3 : 0.4,
-      onUpdate: applySheetPosition,
-      onComplete
-    });
-  };
-  const dismissModal = () => {
-    const modal = modalRef.current;
-    if (!modal) { closeSearchModal(); return; }
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(modal).transform);
-    springSheetTo(matrix.m42, modal.getBoundingClientRect().height, 0, closeSearchModal);
-  };
-  const onSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    const modal = modalRef.current;
-    if (!modal) return;
-    sheetSpring.current?.();
-    const current = new DOMMatrixReadOnly(getComputedStyle(modal).transform).m42;
-    applySheetPosition(current);
-    sheetGesture.current = { startY: event.clientY, origin: current, current, history: [{ y: event.clientY, time: performance.now() }] };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const onSheetPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const gesture = sheetGesture.current;
-    const modal = modalRef.current;
-    if (!gesture || !modal) return;
-    const delta = event.clientY - gesture.startY;
-    if (Math.abs(delta) < 10 && gesture.current === gesture.origin) return;
-    const raw = gesture.origin + delta;
-    gesture.current = raw < 0 ? rubberband(raw, modal.getBoundingClientRect().height) : raw;
-    gesture.history = [...gesture.history, { y: event.clientY, time: performance.now() }].slice(-5);
-    applySheetPosition(gesture.current);
-  };
-  const onSheetPointerUp = () => {
-    const gesture = sheetGesture.current;
-    const modal = modalRef.current;
-    if (!gesture || !modal) return;
-    const last = gesture.history.at(-1);
-    const first = gesture.history.find((sample) => last && last.time - sample.time <= 100) ?? gesture.history[0];
-    const velocity = first && last && last.time > first.time ? ((last.y - first.y) / (last.time - first.time)) * 1000 : 0;
-    const height = modal.getBoundingClientRect().height;
-    const endpoint = gesture.current + project(velocity, 0.99);
-    const dismiss = Math.abs(endpoint - height) < Math.abs(endpoint);
-    sheetGesture.current = null;
-    springSheetTo(gesture.current, dismiss ? height : 0, velocity, dismiss ? closeSearchModal : undefined);
-  };
   const selectCategory = (category: VintedCategoryOption) => {
-    setFilters((current) => ({ ...current, category: category.value }));
+    if (filters.category !== category.value) setSizeLabels({});
+    setFilters((current) => ({ ...current, category: category.value, sizes: current.category === category.value ? current.sizes : [] }));
     setCategoryLabel(category.path.join(" › "));
     setStepError("");
   };
@@ -512,7 +469,7 @@ function SearchModal() {
     setStepIndex((current) => Math.max(0, current - 1));
   };
   const nextStep = () => {
-    if (stepIndex === 0 && name.trim().length < 2) { setStepError("Le titre de l’alerte est obligatoire (2 caractères minimum)."); return; }
+    if (stepIndex === 0 && name.trim().length < 2) { setStepError("Le nom de ton alerte est obligatoire (2 caractères minimum)."); return; }
     if (stepIndex === 1 && !filters.category) { setStepError("Choisissez un type de produit Vinted."); return; }
     if (stepIndex === 6 && filters.minPrice !== undefined && filters.maxPrice !== undefined && filters.minPrice > filters.maxPrice) {
       setStepError("Le prix minimum doit être inférieur au prix maximum."); return;
@@ -538,25 +495,44 @@ function SearchModal() {
     });
   };
   const currentStep = searchWizardSteps[stepIndex]!;
+  const headerBackLabel = (() => {
+    if (currentStep.id === "category" && categoryParentId) {
+      return browseTrail.length > 1 ? browseTrail.at(-2)?.label : "Catégories";
+    }
+    return stepIndex === 0 ? "Alertes" : searchWizardSteps[stepIndex - 1]!.title;
+  })();
+  const canSkipStep = stepIndex > 1 && stepIndex < searchWizardSteps.length - 1;
+  const currentStepHasValue = (() => {
+    switch (currentStep.id) {
+      case "sizes": return filters.sizes.length > 0;
+      case "brands": return filters.brands.length > 0;
+      case "conditions": return filters.conditions.length > 0;
+      case "colors": return filters.colors.length > 0;
+      case "price": return filters.minPrice !== undefined || filters.maxPrice !== undefined;
+      case "keywords": return query.trim().length > 0;
+      default: return true;
+    }
+  })();
   const selectedCategory = categories.find((category) => category.value === filters.category);
+  const sizeGroup = sizeGroupForCategory(definitions.data?.sizeGroups ?? [], selectedCategory);
   const conditionLabels = Object.fromEntries((definitions.data?.conditions ?? []).map((condition) => [condition.value, condition.label]));
   const renderStep = () => {
     switch (currentStep.id) {
       case "name":
-        return <label className="wizard-field">Nom de l’alerte<input value={name} onChange={(event) => { setName(event.target.value); setStepError(""); }} placeholder="Ex. Nike vintage" minLength={2} maxLength={80} required autoFocus/><small>Obligatoire · visible dans votre liste d’alertes.</small></label>;
+        return <label className="wizard-field">Nom de ton alerte<input value={name} onChange={(event) => { setName(event.target.value); setStepError(""); }} placeholder="Ex. Nike vintage" minLength={2} maxLength={80} required autoFocus/><small>Obligatoire · visible dans votre liste d’alertes.</small></label>;
       case "category":
         return <div className="category-browser">
           {definitions.isLoading && <FilterSkeleton/>}
           {definitions.isError && <ErrorState message="Les catégories Vinted n’ont pas pu être chargées." retry={() => void definitions.refetch()}/>}
           {!definitions.isLoading && <>
-            <nav className="category-breadcrumb" aria-label="Chemin de catégorie"><button type="button" onClick={() => setCategoryParentId(undefined)}>Catégories</button>{browseTrail.map((category) => <button type="button" key={category.value} onClick={() => setCategoryParentId(category.value)}><Icon name="chevron" size={13}/>{category.label}</button>)}</nav>
-            {categoryParentId && <button type="button" className={`choose-current-category ${filters.category === categoryParentId ? "selected" : ""}`} onClick={() => { const category = categories.find((option) => option.value === categoryParentId); if (category) selectCategory(category); }}><span><small>Choisir ce type</small><strong>{browseTrail.at(-1)?.label}</strong></span>{filters.category === categoryParentId ? <Icon name="check"/> : <Icon name="plus"/>}</button>}
-            <div className="category-list">{visibleCategories.map((category) => <button type="button" key={category.value} className={filters.category === category.value ? "selected" : ""} onClick={() => category.hasChildren ? setCategoryParentId(category.value) : selectCategory(category)}><span>{category.label}</span>{category.hasChildren ? <Icon name="chevron" size={18}/> : filters.category === category.value ? <Icon name="check" size={18}/> : null}</button>)}</div>
-            {selectedCategory && <p className="selection-note"><Icon name="check" size={16}/>Type choisi : {selectedCategory.path.join(" › ")}</p>}
+            <div className="category-list">
+              {categoryParentId && <button type="button" className={filters.category === categoryParentId ? "selected" : ""} onClick={() => { const category = categories.find((option) => option.value === categoryParentId); if (category) selectCategory(category); }}><span>Tout</span>{filters.category === categoryParentId && <Icon name="check" size={18}/>}</button>}
+              {visibleCategories.map((category) => <button type="button" key={category.value} className={filters.category === category.value ? "selected" : ""} onClick={() => category.hasChildren ? setCategoryParentId(category.value) : selectCategory(category)}><span>{category.label}</span>{category.hasChildren ? <Icon name="chevron" size={18}/> : filters.category === category.value ? <Icon name="check" size={18}/> : null}</button>)}
+            </div>
           </>}
         </div>;
       case "sizes":
-        return <div className="wizard-stack"><label className="wizard-field">Groupe de tailles<select value={sizeGroup?.value ?? ""} onChange={(event) => setSizeGroupId(event.target.value)}>{definitions.data?.sizeGroups.map((group) => <option key={group.value} value={group.value}>{group.label}{group.description && group.description !== group.label ? ` — ${group.description}` : ""}</option>)}</select></label><fieldset><legend>Tailles Vinted</legend><div className="filter-chips">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}>{option.label}</button>)}</div></fieldset></div>;
+        return <div className="filter-chips size-options">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}>{option.label}</button>)}</div>;
       case "brands":
         return <div className="wizard-stack"><label className="wizard-field">Search<div className="input-with-icon"><Icon name="search" size={19}/><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Search" autoComplete="off" autoFocus/></div><small>Entrez au moins 2 caractères. Les résultats viennent directement de Vinted.</small></label>{filters.brands.length > 0 && <div className="selected-options">{filters.brands.map((id) => <button type="button" key={id} onClick={() => toggleOption("brands", id, brandLabels[id], setBrandLabels)}>{brandLabels[id] ?? id}<Icon name="close" size={14}/></button>)}</div>}{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{debouncedBrandSearch.length >= 2 && !brandResults.isFetching && <div className="brand-results">{brandResults.data?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span><strong>{brand.label}</strong>{brand.itemCount !== undefined && <small>{new Intl.NumberFormat("fr-FR").format(brand.itemCount)} articles</small>}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{brandResults.data?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
       case "conditions":
@@ -573,14 +549,14 @@ function SearchModal() {
         return <div className="wizard-summary"><div className="summary-list"><span><small>Titre</small><strong>{name}</strong></span><span><small>Type de produit</small><strong>{categoryLabel || selectedCategory?.path.join(" › ")}</strong></span><span><small>Tailles</small><strong>{filters.sizes.map((id) => sizeLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Marques</small><strong>{filters.brands.map((id) => brandLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>État</small><strong>{filters.conditions.map((id) => conditionLabels[id] ?? id).join(", ") || "Tous"}</strong></span><span><small>Couleurs</small><strong>{filters.colors.map((id) => colorLabels[id] ?? id).join(", ") || "Toutes"}</strong></span><span><small>Prix</small><strong>{filters.minPrice === undefined && filters.maxPrice === undefined ? "Tous" : `${filters.minPrice ?? 0} € – ${filters.maxPrice === undefined ? "sans limite" : `${filters.maxPrice} €`}`}</strong></span><span><small>Mots-clés</small><strong>{query || "Aucun"}</strong></span></div><fieldset><legend>Couleur de l’alerte</legend><div className="color-picker">{colors.map((option) => <button type="button" key={option} className={color === option ? "selected" : ""} style={{ background: option }} onClick={() => setColor(option)} aria-label={`Couleur ${option}`}>{color === option && <Icon name="check" size={18}/>}</button>)}</div></fieldset><label className="toggle-row"><div><strong>Activer immédiatement</strong><span>La première collecte crée une baseline sans notification.</span></div><span className="switch"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}/><span/></span></label></div>;
     }
   };
-  return <div className="modal-backdrop" ref={backdropRef} role="presentation"><section ref={modalRef} className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
-    <div className="sheet-handle-zone" onPointerDown={onSheetPointerDown} onPointerMove={onSheetPointerMove} onPointerUp={onSheetPointerUp} onPointerCancel={onSheetPointerUp}><div className="sheet-handle"/></div><header><button className="icon-button" onClick={dismissModal} aria-label="Fermer"><Icon name="close"/></button><div><p className="eyebrow">{editingSearch ? "Modifier l’alerte" : "Nouvelle alerte"}</p><h2>{currentStep.title}</h2></div><span className="wizard-count">{stepIndex + 1}/{searchWizardSteps.length}</span></header>
+  return <div className="modal-backdrop" role="presentation"><section className="search-modal" role="dialog" aria-modal="true" aria-label={editingSearch ? "Modifier la recherche" : "Nouvelle recherche"}>
+    <header><button className="icon-button wizard-back-top" onClick={() => stepIndex === 0 ? closeSearchModal() : previousStep()} aria-label={`Retour vers ${headerBackLabel}`}><Icon name="arrow"/><span>{headerBackLabel}</span></button><h2>{currentStep.title}</h2></header>
     <div className="wizard-progress" aria-hidden>{searchWizardSteps.map((step, index) => <i key={step.id} className={index <= stepIndex ? "active" : ""}/>)}</div>
-    <form id="search-form" className="wizard-form" onSubmit={submit}>
-      <p className="wizard-description">{currentStep.description}</p>
+    <form id="search-form" className={`wizard-form ${currentStep.description ? "" : "no-description"}`} onSubmit={submit}>
+      {currentStep.description && <p className="wizard-description">{currentStep.description}</p>}
       <div className="wizard-content">{renderStep()}</div>
       {(stepError || mutation.isError) && <p className="form-error" role="alert">{stepError || (mutation.error instanceof Error ? mutation.error.message : "Enregistrement impossible")}</p>}
-      <footer className="wizard-actions">{stepIndex > 0 && <button type="button" className="secondary-button" onClick={previousStep}>Retour</button>}<span/>{stepIndex > 1 && stepIndex < searchWizardSteps.length - 1 && <button type="button" className="skip-button" onClick={() => { setStepError(""); setStepIndex((current) => current + 1); }}>Passer</button>}<button className="primary-button" disabled={mutation.isPending || (stepIndex === 1 && definitions.isLoading)}>{mutation.isPending ? "Enregistrement…" : stepIndex === searchWizardSteps.length - 1 ? editingSearch ? "Mettre à jour" : "Créer l’alerte" : "Continuer"}</button></footer>
+      <footer className="wizard-actions"><button className="primary-button" disabled={mutation.isPending || (stepIndex === 1 && definitions.isLoading)}>{mutation.isPending ? "Enregistrement…" : stepIndex === searchWizardSteps.length - 1 ? editingSearch ? "Mettre à jour" : "Créer l’alerte" : canSkipStep && !currentStepHasValue ? "Passer" : "Continuer"}</button></footer>
     </form>
   </section></div>;
 }
@@ -625,7 +601,7 @@ function SettingsPage() {
       <button className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")} aria-pressed={theme === "dark"}><span className="theme-preview dark"><Icon name="moon" size={18}/></span><span><strong>Sombre</strong><small>Noir, blanc et gris uniquement</small></span>{theme === "dark" && <Icon name="check" size={18}/>}</button>
     </div></section>
     <section className="settings-section"><h2>Notifications</h2>
-      {settings.isLoading ? <SettingCardSkeleton/> : <div className="setting-card featured"><div className="setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={pushEnabled ? "secondary-button" : "primary-button"} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>}
+      {settings.isLoading ? <SettingCardSkeleton/> : <div className="setting-card featured"><div className="setting-icon notification-setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={`${pushEnabled ? "secondary-button" : "primary-button"} notification-setting-button`} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>}
       {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône VintBot et revenez ici.</p></div>}
       {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="bell"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
     </section>
@@ -734,9 +710,17 @@ function BottomNav() {
     selectIndex(Math.round(Math.max(0, Math.min(200, endpoint)) / 100), current.velocity);
   };
 
-  return <nav className="bottom-nav" aria-label="Navigation principale" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishGesture} onPointerCancel={(event) => finishGesture(event, true)} style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}>
+  return <nav className="bottom-nav" aria-label="Navigation principale" style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}>
     <span className="bottom-nav-slider" aria-hidden/>
-    {tabs.map((item, index) => <button key={item.id} className={tab === item.id ? "active" : ""} aria-current={tab === item.id ? "page" : undefined} onClick={(event) => { if (suppressClick.current) { event.preventDefault(); return; } selectIndex(index); }}><Icon name={item.icon}/><span>{item.label}</span></button>)}
+    {tabs.map((item, index) => {
+      const isActive = tab === item.id;
+      return <button key={item.id} className={isActive ? "active" : ""} aria-current={isActive ? "page" : undefined}
+        onPointerDown={isActive ? onPointerDown : undefined}
+        onPointerMove={isActive ? onPointerMove : undefined}
+        onPointerUp={isActive ? finishGesture : undefined}
+        onPointerCancel={isActive ? (event) => finishGesture(event, true) : undefined}
+        onClick={(event) => { if (suppressClick.current) { event.preventDefault(); return; } selectIndex(index); }}><Icon name={item.icon}/><span>{item.label}</span></button>;
+    })}
   </nav>;
 }
 
