@@ -20,9 +20,14 @@ export const searchFiltersSchema = z.object({
   { message: "Le prix minimum doit être inférieur au prix maximum", path: ["minPrice"] }
 );
 
-export const createSearchSchema = z.object({
+const searchQuerySchema = z.string().trim().max(80).refine(
+  (value) => value === "" || /^\S+(?: \S+)?$/.test(value),
+  "Utilisez au maximum 2 mots-clés séparés par un espace"
+);
+
+const createSearchBaseSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  query: z.string().trim().max(160).default(""),
+  query: searchQuerySchema.default(""),
   includeTerms: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
   includeMode: z.enum(["all", "any"]).default("all"),
   excludeTerms: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
@@ -34,7 +39,12 @@ export const createSearchSchema = z.object({
   })
 });
 
-export const updateSearchSchema = createSearchSchema.partial().extend({
+export const createSearchSchema = createSearchBaseSchema.refine(
+  ({ filters }) => Boolean(filters.category?.trim()),
+  { message: "Le type de produit est obligatoire", path: ["filters", "category"] }
+);
+
+export const updateSearchSchema = createSearchBaseSchema.partial().extend({
   archived: z.boolean().optional()
 });
 
@@ -115,6 +125,36 @@ export interface FilterDefinition {
   type: "single" | "multi" | "number" | "text";
   options?: FilterOption[];
   unit?: string;
+}
+
+export interface VintedCategoryOption extends FilterOption {
+  path: string[];
+  depth: number;
+  hasChildren: boolean;
+}
+
+export interface VintedSizeGroup {
+  value: string;
+  label: string;
+  description?: string;
+  options: FilterOption[];
+}
+
+export interface VintedColorOption extends FilterOption {
+  hex?: string;
+}
+
+export interface VintedBrandOption extends FilterOption {
+  slug?: string;
+  itemCount?: number;
+}
+
+export interface VintedFilterCatalog {
+  categories: VintedCategoryOption[];
+  sizeGroups: VintedSizeGroup[];
+  conditions: FilterOption[];
+  colors: VintedColorOption[];
+  fetchedAt: string;
 }
 
 export interface ProviderSearchResult {

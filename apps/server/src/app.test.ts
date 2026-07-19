@@ -9,7 +9,8 @@ import { hashOwnerAccessCode } from "./owner-session";
 class TestCatalogProvider implements CatalogProvider {
   readonly name = "test";
   async healthCheck() { return { ok: true, name: this.name, latencyMs: 1 }; }
-  async getFilterDefinitions() { return []; }
+  async getFilterDefinitions() { return { categories: [], sizeGroups: [], conditions: [], colors: [], fetchedAt: new Date().toISOString() }; }
+  async searchBrands() { return []; }
   async baseline(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
   async search(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
 }
@@ -44,7 +45,7 @@ describe("API PGA", () => {
     const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
     const response = await app.handle(new Request("http://localhost/api/searches", {
       method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", cookie },
-      body: JSON.stringify({ name: "Mérinos", query: "pull", includeTerms: [], excludeTerms: [], includeMode: "all", market: "FR", enabled: true, color: "#54D6B7", filters: { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} } })
+      body: JSON.stringify({ name: "Mérinos", query: "pull", includeTerms: [], excludeTerms: [], includeMode: "all", market: "FR", enabled: true, color: "#54D6B7", filters: { category: "79", brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} } })
     }));
     expect(response.status).toBe(201);
     expect((await response.json() as { name: string }).name).toBe("Mérinos");

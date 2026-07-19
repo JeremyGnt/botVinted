@@ -173,6 +173,12 @@ export function createApp(dependencies: AppDependencies = {}) {
       await ownerId(request);
       return provider.getFilterDefinitions("FR");
     })
+    .get("/api/brands", async ({ request, query }) => {
+      await ownerId(request);
+      rateLimit(request, "brand-search", 60, 60_000);
+      const keyword = parse(z.object({ q: z.string().trim().min(2).max(80) }), query).q;
+      return provider.searchBrands("FR", keyword);
+    })
     .get("/api/searches", async ({ request }) => repository.listSearches(await ownerId(request)))
     .post("/api/searches", async ({ request, body, set }) => {
       const owner = await ownerId(request);

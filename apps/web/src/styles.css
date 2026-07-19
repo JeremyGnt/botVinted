@@ -37,8 +37,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: #07110f;
-    --canvas-deep: #030a08;
+    --canvas: #000000;
+    --canvas-deep: #000000;
     --surface: #101d19;
     --surface-raised: #14231f;
     --surface-muted: #1a2c27;

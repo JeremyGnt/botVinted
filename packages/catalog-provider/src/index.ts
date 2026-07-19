@@ -1,9 +1,12 @@
 import type {
   CatalogItem,
-  FilterDefinition,
   ProviderHealth,
   ProviderSearchResult,
-  SavedSearch
+  SavedSearch,
+  VintedBrandOption,
+  VintedCategoryOption,
+  VintedFilterCatalog,
+  VintedSizeGroup
 } from "@pga/contracts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -12,40 +15,86 @@ import { createInterface } from "node:readline";
 export interface CatalogProvider {
   readonly name: string;
   healthCheck(): Promise<ProviderHealth>;
-  getFilterDefinitions(market: string): Promise<FilterDefinition[]>;
+  getFilterDefinitions(market: string): Promise<VintedFilterCatalog>;
+  searchBrands(market: string, query: string): Promise<VintedBrandOption[]>;
   baseline(search: SavedSearch): Promise<ProviderSearchResult>;
   search(search: SavedSearch, cursor?: string): Promise<ProviderSearchResult>;
   close?(): Promise<void>;
 }
 
-const filterDefinitions: FilterDefinition[] = [
-  {
-    key: "category", label: "Catégorie", type: "single", options: [
-      { value: "women", label: "Femme" }, { value: "men", label: "Homme" },
-      { value: "kids", label: "Enfant" }, { value: "home", label: "Maison" }
-    ]
-  },
-  {
-    key: "brands", label: "Marques", type: "multi", options: [
-      "Arc'teryx", "Carhartt", "Lacoste", "Levi's", "New Balance", "Nike", "Patagonia", "Salomon", "Uniqlo"
-    ].map((value) => ({ value, label: value }))
-  },
-  {
-    key: "sizes", label: "Tailles", type: "multi", options: ["XS", "S", "M", "L", "XL", "38", "39", "40", "41", "42", "43", "44"]
-      .map((value) => ({ value, label: value }))
-  },
-  {
-    key: "conditions", label: "État", type: "multi", options: [
-      { value: "new", label: "Neuf avec étiquette" }, { value: "new_without_tags", label: "Neuf sans étiquette" },
-      { value: "very_good", label: "Très bon état" },
-      { value: "good", label: "Bon état" }, { value: "satisfactory", label: "Satisfaisant" }
-    ]
-  },
-  {
-    key: "minPrice", label: "Prix min.", type: "number", unit: "€"
-  },
-  { key: "maxPrice", label: "Prix max.", type: "number", unit: "€" },
+const VINTED_CONDITIONS = [
+  { value: "new", label: "Neuf avec étiquette" },
+  { value: "new_without_tags", label: "Neuf sans étiquette" },
+  { value: "very_good", label: "Très bon état" },
+  { value: "good", label: "Bon état" },
+  { value: "satisfactory", label: "Satisfaisant" }
 ];
+
+interface RawVintedCatalog {
+  id: number;
+  title: string;
+  catalogs?: RawVintedCatalog[];
+}
+
+interface RawVintedSizeGroup {
+  id: number;
+  caption: string;
+  description?: string;
+  sizes?: Array<{ id: number; title: string }>;
+}
+
+interface RawVintedColor {
+  id: number;
+  title: string;
+  hex?: string;
+}
+
+interface RawVintedFilters {
+  catalogs?: RawVintedCatalog[];
+  sizeGroups?: { size_groups?: RawVintedSizeGroup[] };
+  colors?: { colors?: RawVintedColor[] };
+}
+
+interface RawVintedBrand {
+  id: number;
+  title: string;
+  slug?: string;
+  item_count?: number;
+}
+
+export function flattenVintedCategories(catalogs: RawVintedCatalog[]): VintedCategoryOption[] {
+  const options: VintedCategoryOption[] = [];
+  const visit = (nodes: RawVintedCatalog[], parent: string | undefined, path: string[]) => {
+    for (const node of nodes) {
+      const value = String(node.id);
+      const nextPath = [...path, node.title];
+      const children = node.catalogs ?? [];
+      options.push({ value, label: node.title, parent, path: nextPath, depth: path.length, hasChildren: children.length > 0 });
+      visit(children, value, nextPath);
+    }
+  };
+  visit(catalogs, undefined, []);
+  return options;
+}
+
+export function buildVintedFilterCatalog(raw: RawVintedFilters, fetchedAt = new Date().toISOString()): VintedFilterCatalog {
+  return {
+    categories: flattenVintedCategories(raw.catalogs ?? []),
+    sizeGroups: (raw.sizeGroups?.size_groups ?? []).map((group): VintedSizeGroup => ({
+      value: String(group.id),
+      label: group.caption,
+      description: group.description,
+      options: (group.sizes ?? []).map((size) => ({ value: String(size.id), label: size.title }))
+    })),
+    conditions: VINTED_CONDITIONS,
+    colors: (raw.colors?.colors ?? []).map((color) => ({
+      value: String(color.id),
+      label: color.title,
+      hex: color.hex ? `#${color.hex}` : undefined
+    })),
+    fetchedAt
+  };
+}
 
 export function normalizeSearchText(value: string): string {
   return value
@@ -67,12 +116,15 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
     : inclusions.some((term) => haystack.includes(term)));
   if (!includeOk || search.excludeTerms.map(normalizeSearchText).some((term) => haystack.includes(term))) return false;
   const { brands, sizes, colors, conditions, minPrice, maxPrice, sellerCountry } = search.filters;
-  if (brands.length && (!item.brand || !brands.map(normalizeSearchText).includes(normalizeSearchText(item.brand)))) return false;
-  if (sizes.length) {
+  const legacyBrands = brands.filter((value) => !/^\d+$/.test(value));
+  const legacySizes = sizes.filter((value) => !/^\d+$/.test(value));
+  const legacyColors = colors.filter((value) => !/^\d+$/.test(value));
+  if (legacyBrands.length && (!item.brand || !legacyBrands.map(normalizeSearchText).includes(normalizeSearchText(item.brand)))) return false;
+  if (legacySizes.length) {
     const itemSizes = (item.size ?? "").split(/\s*\/\s*|\s*,\s*/).map(normalizeSearchText).filter(Boolean);
-    if (!sizes.map(normalizeSearchText).some((size) => itemSizes.includes(size))) return false;
+    if (!legacySizes.map(normalizeSearchText).some((size) => itemSizes.includes(size))) return false;
   }
-  if (colors.length && (!item.color || !colors.includes(item.color))) return false;
+  if (legacyColors.length && (!item.color || !legacyColors.includes(item.color))) return false;
   if (conditions.length && (!item.condition || !conditions.includes(item.condition))) return false;
   if (sellerCountry && item.sellerCountry !== sellerCountry) return false;
   if (minPrice !== undefined && item.price < minPrice) return false;
@@ -194,7 +246,10 @@ function normalizeCondition(value: string | undefined): string | undefined {
 }
 
 export function buildVintedSearchUrl(search: SavedSearch): string {
-  const url = new URL(search.filters.category ? VINTED_CATEGORY_PATHS[search.filters.category]! : "/catalog", VINTED_ORIGIN);
+  const category = search.filters.category;
+  const categoryPath = category && !/^\d+$/.test(category) ? VINTED_CATEGORY_PATHS[category] : undefined;
+  const url = new URL(categoryPath ?? "/catalog", VINTED_ORIGIN);
+  if (category && /^\d+$/.test(category)) url.searchParams.append("catalog[]", category);
   if (search.query.trim()) url.searchParams.set("search_text", search.query.trim());
   url.searchParams.set("order", "newest_first");
   if (search.filters.minPrice !== undefined) url.searchParams.set("price_from", String(search.filters.minPrice));
@@ -204,6 +259,9 @@ export function buildVintedSearchUrl(search: SavedSearch): string {
     const statusId = VINTED_STATUS_IDS[condition];
     if (statusId) url.searchParams.append("status_ids[]", statusId);
   }
+  for (const brand of search.filters.brands) if (/^\d+$/.test(brand)) url.searchParams.append("brand_ids[]", brand);
+  for (const size of search.filters.sizes) if (/^\d+$/.test(size)) url.searchParams.append("size_ids[]", size);
+  for (const color of search.filters.colors) if (/^\d+$/.test(color)) url.searchParams.append("color_ids[]", color);
   return url.toString();
 }
 
@@ -223,6 +281,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   private queue: Promise<void> = Promise.resolve();
   private lastNavigationAt = 0;
   private closing = false;
+  private filterCatalogCache: { expiresAt: number; value: VintedFilterCatalog } | null = null;
 
   constructor(options: VintedPlaywrightProviderOptions = {}) {
     this.headless = options.headless ?? true;
@@ -252,8 +311,35 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     }
   }
 
-  async getFilterDefinitions(): Promise<FilterDefinition[]> {
-    return filterDefinitions;
+  async getFilterDefinitions(market: string): Promise<VintedFilterCatalog> {
+    if (market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${market}`);
+    if (this.filterCatalogCache && this.filterCatalogCache.expiresAt > Date.now()) return this.filterCatalogCache.value;
+    return this.enqueue(async () => {
+      if (this.filterCatalogCache && this.filterCatalogCache.expiresAt > Date.now()) return this.filterCatalogCache.value;
+      const raw = await this.helperRequest<RawVintedFilters>("filters", {}, this.navigationTimeoutMs + 20_000);
+      const value = buildVintedFilterCatalog(raw, this.now().toISOString());
+      if (!value.categories.length || !value.sizeGroups.length || !value.colors.length) {
+        throw new Error("Vinted n’a pas renvoyé le catalogue complet de ses filtres");
+      }
+      this.lastNavigationAt = Date.now();
+      this.filterCatalogCache = { expiresAt: Date.now() + 60 * 60 * 1_000, value };
+      return value;
+    });
+  }
+
+  async searchBrands(market: string, query: string): Promise<VintedBrandOption[]> {
+    if (market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${market}`);
+    const keyword = query.trim();
+    if (keyword.length < 2) return [];
+    return this.enqueue(async () => {
+      const raw = await this.helperRequest<{ brands?: RawVintedBrand[] }>("brands", { keyword }, 15_000);
+      return (raw.brands ?? []).slice(0, 40).map((brand) => ({
+        value: String(brand.id),
+        label: brand.title,
+        slug: brand.slug,
+        itemCount: brand.item_count
+      }));
+    });
   }
 
   async baseline(search: SavedSearch): Promise<ProviderSearchResult> {
@@ -284,12 +370,10 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   private async collect(search: SavedSearch): Promise<ProviderSearchResult> {
     if (search.market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${search.market}`);
     const unsupported = [
-      search.filters.category && !VINTED_CATEGORY_PATHS[search.filters.category] ? "catégorie" : "",
-      search.filters.colors.length ? "couleurs" : "",
+      search.filters.category && !/^\d+$/.test(search.filters.category) && !VINTED_CATEGORY_PATHS[search.filters.category] ? "catégorie" : "",
       search.filters.materials.length ? "matières" : "",
       search.filters.pattern ? "motif" : "",
-      search.filters.sellerCountry ? "pays vendeur" : "",
-      Object.keys(search.filters.providerSpecific).length ? "filtres spécifiques" : ""
+      search.filters.sellerCountry ? "pays vendeur" : ""
     ].filter(Boolean);
     if (unsupported.length) {
       throw new Error(`Filtres non disponibles avec les cartes catalogue Vinted : ${unsupported.join(", ")}`);
@@ -408,7 +492,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     });
   }
 
-  private async helperRequest<T>(type: "health" | "collect" | "close", payload: object, timeoutMs: number): Promise<T> {
+  private async helperRequest<T>(type: "health" | "collect" | "filters" | "brands" | "close", payload: object, timeoutMs: number): Promise<T> {
     const child = await this.helper();
     const id = ++this.helperRequestId;
     return new Promise<T>((resolve, reject) => {

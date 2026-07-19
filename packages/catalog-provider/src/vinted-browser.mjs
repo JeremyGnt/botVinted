@@ -67,7 +67,7 @@ async function apiPage(navigationTimeoutMs = 25_000) {
 }
 
 async function apiGet(path, navigationTimeoutMs = 25_000) {
-  const allowed = path.startsWith("/api/v2/catalog/initializers?") || path === "/api/v2/size_groups" || path === "/api/v2/colors" || path.startsWith("/api/v2/brands?keyword=");
+  const allowed = path === "/api/v2/size_groups" || path === "/api/v2/colors" || path.startsWith("/api/v2/brands?keyword=");
   if (!allowed) throw new Error("Endpoint Vinted non autorisé");
   const page = await apiPage(navigationTimeoutMs);
   return page.evaluate(async (apiPath) => {
@@ -80,14 +80,56 @@ async function apiGet(path, navigationTimeoutMs = 25_000) {
   }, path);
 }
 
+async function catalogTree(navigationTimeoutMs = 25_000) {
+  const page = await apiPage(navigationTimeoutMs);
+  return page.evaluate(() => {
+    const balancedObject = (source, start) => {
+      let depth = 0;
+      let quoted = false;
+      let escaped = false;
+      for (let index = start; index < source.length; index += 1) {
+        const character = source[index];
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (character === "\\") escaped = true;
+          else if (character === '"') quoted = false;
+          continue;
+        }
+        if (character === '"') quoted = true;
+        else if (character === "{") depth += 1;
+        else if (character === "}" && --depth === 0) return source.slice(start, index + 1);
+      }
+      return null;
+    };
+    for (const script of document.scripts) {
+      const source = script.textContent ?? "";
+      const callStart = source.indexOf("self.__next_f.push(");
+      if (callStart < 0) continue;
+      try {
+        const frame = JSON.parse(source.slice(callStart + "self.__next_f.push(".length, source.lastIndexOf(")")));
+        const payload = typeof frame?.[1] === "string" ? frame[1] : "";
+        const marker = payload.indexOf('{"catalogTree":');
+        if (marker < 0) continue;
+        const serialized = balancedObject(payload, marker);
+        if (!serialized) continue;
+        const parsed = JSON.parse(serialized);
+        if (Array.isArray(parsed.catalogTree)) return parsed.catalogTree;
+      } catch {
+        // Other React Server Component frames are not category data.
+      }
+    }
+    throw new Error("Arborescence des catégories Vinted introuvable dans la page catalogue");
+  });
+}
+
 async function filters(payload) {
   const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
-  const [initializers, sizeGroups, colors] = await Promise.all([
-    apiGet("/api/v2/catalog/initializers?search_text=&supported_display_types=list%2Clist_search%2Cgrid%2Chybrid_price", navigationTimeoutMs).catch((error) => { throw new Error(`catalog/initializers : ${error.message}`); }),
+  const [catalogs, sizeGroups, colors] = await Promise.all([
+    catalogTree(navigationTimeoutMs).catch((error) => { throw new Error(`catalogue : ${error.message}`); }),
     apiGet("/api/v2/size_groups", navigationTimeoutMs).catch((error) => { throw new Error(`size_groups : ${error.message}`); }),
     apiGet("/api/v2/colors", navigationTimeoutMs).catch((error) => { throw new Error(`colors : ${error.message}`); })
   ]);
-  return { initializers, sizeGroups, colors };
+  return { catalogs, sizeGroups, colors };
 }
 
 async function brands(payload) {
@@ -95,36 +137,6 @@ async function brands(payload) {
   if (!keyword || keyword.length > 80) return { brands: [] };
   const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
   return apiGet(`/api/v2/brands?keyword=${encodeURIComponent(keyword)}`, navigationTimeoutMs);
-}
-
-async function apiPaths(payload) {
-  const page = await apiPage(Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000));
-  const category = page.getByText(/^Catégorie$/i).first();
-  if (await category.isVisible().catch(() => false)) await category.click().catch(() => undefined);
-  await page.waitForTimeout(2_000);
-  return page.evaluate(async () => {
-    const scripts = [...document.scripts].map((script) => ({
-      id: script.id,
-      type: script.type,
-      src: script.src,
-      length: script.textContent?.length ?? 0,
-      hasCatalogs: script.textContent?.includes('"catalogs"') ?? false,
-      hasDynamicFilters: script.textContent?.includes('"dynamicFilters"') ?? false
-    }));
-    const bundleMatches = (await Promise.all(scripts.filter((script) => script.src).map(async (script) => {
-      const source = await fetch(script.src).then((response) => response.text()).catch(() => "");
-      const terms = ["initializers", "size_groups", "/api/v2/colors", "/api/v2/brands"].filter((term) => source.includes(term));
-      return terms.length ? { src: script.src, terms } : null;
-    }))).filter(Boolean);
-    return {
-      urls: performance.getEntriesByType("resource").map((entry) => entry.name).filter((url) => url.includes("/api/")),
-      apiStrings: [...new Set([...document.scripts].flatMap((script) => script.textContent?.match(/\/api\/v\d+\/[A-Za-z0-9_/?=&${}.:-]+/g) ?? []))].sort(),
-      dialogs: [...document.querySelectorAll('[role="dialog"]')].map((dialog) => dialog.textContent?.trim()).filter(Boolean),
-      bodyText: document.body.innerText.slice(0, 20_000),
-      scripts: scripts.filter((script) => script.length > 0 || script.src),
-      bundleMatches
-    };
-  });
 }
 
 async function collect(payload) {
@@ -263,7 +275,6 @@ lines.on("line", async (line) => {
     else if (command.type === "collect") result = await collect(command.payload ?? {});
     else if (command.type === "filters") result = await filters(command.payload ?? {});
     else if (command.type === "brands") result = await brands(command.payload ?? {});
-    else if (command.type === "api-paths") result = await apiPaths(command.payload ?? {});
     else if (command.type === "close") result = await close();
     else throw new Error(`Commande navigateur inconnue : ${command.type}`);
     respond({ id: command.id, ok: true, result });

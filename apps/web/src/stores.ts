@@ -23,7 +23,7 @@ function applyTheme(theme: Theme) {
   const resolved = resolvedTheme(theme);
   document.documentElement.dataset.theme = resolved;
   document.documentElement.style.colorScheme = resolved;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#050505" : "#f7f7f5");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#000000" : "#f7f7f5");
 }
 
 interface UiState {

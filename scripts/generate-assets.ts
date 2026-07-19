@@ -23,7 +23,7 @@ const sizes = [
 
 for (const [width, height, name] of sizes) {
   for (const theme of ["light", "dark"] as const) {
-    const background = theme === "dark" ? "#08111F" : "#F3FBF8";
+    const background = theme === "dark" ? "#000000" : "#F3FBF8";
     const foreground = theme === "dark" ? "#EAFEF9" : "#102039";
     const subtitle = theme === "dark" ? "#9CB8B0" : "#4E6B64";
     const logoSize = Math.round(width * 0.25);
@@ -38,7 +38,7 @@ for (const [width, height, name] of sizes) {
         { input: text, left: 0, top: 0 }
       ])
       .png({ compressionLevel: 9 })
-      .toFile(resolve(splashDir, `${name}-${theme}.png`));
+      .toFile(resolve(splashDir, `vintbot-${name}-${theme}.png`));
   }
 }
 
