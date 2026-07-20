@@ -172,6 +172,7 @@ interface RawVintedCard {
   condition?: string;
   imageUrl?: string;
   imageAlt?: string;
+  images?: Array<{ url: string; alt?: string }>;
   priceText: string;
 }
 
@@ -418,7 +419,13 @@ export class VintedPlaywrightProvider implements CatalogProvider {
       const href = new URL(card.href, VINTED_ORIGIN).toString();
       const title = titleFromCard(card, href);
       const size = optionalText(card.size) ?? card.text.match(/taille\s*:?\s*([^\n·|]+)/i)?.[1]?.trim();
+      const images: Array<{ url: string; alt?: string }> = (card.images ?? []).flatMap((image) => {
+        const url = httpUrl(image.url);
+        const alt = optionalText(image.alt);
+        return url ? [{ url, ...(alt ? { alt } : {}) }] : [];
+      });
       const imageUrl = httpUrl(card.imageUrl);
+      if (imageUrl && !images.some((image) => image.url === imageUrl)) images.unshift({ url: imageUrl, alt: card.imageAlt || title });
       return [{
         provider: this.name,
         externalId,
@@ -428,7 +435,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
         price,
         currency: search.filters.currency || "EUR",
         url: href,
-        images: imageUrl ? [{ url: imageUrl, alt: card.imageAlt || title }] : [],
+        images: images.map((image) => ({ url: image.url, alt: image.alt || card.imageAlt || title })),
         brand: optionalText(card.brand),
         size: optionalText(size),
         condition: normalizeCondition(card.condition),

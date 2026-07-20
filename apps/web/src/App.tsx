@@ -179,13 +179,31 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
   const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set());
   const ref = useRef<HTMLDivElement>(null);
+  const gesture = useRef({ x: 0, y: 0, isHorizontal: false, suppressClick: false });
   const images = item.images.filter((image) => Boolean(image.url) && !failedImages.has(image.url));
   const onScroll = () => {
     const element = ref.current;
     if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
   };
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    gesture.current = { x: event.clientX, y: event.clientY, isHorizontal: false, suppressClick: false };
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const deltaX = Math.abs(event.clientX - gesture.current.x);
+    const deltaY = Math.abs(event.clientY - gesture.current.y);
+    if (deltaX > 8 && deltaX > deltaY) gesture.current.isHorizontal = true;
+  };
+  const finishGesture = () => {
+    if (gesture.current.isHorizontal) gesture.current.suppressClick = true;
+  };
+  const preventOpenAfterSwipe = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!gesture.current.suppressClick) return;
+    event.preventDefault();
+    event.stopPropagation();
+    gesture.current.suppressClick = false;
+  };
   return <div className={`carousel-wrap ${large ? "large" : ""} ${images.length && !loadedImages.has(images[0]!.url) ? "is-loading" : ""}`}>
-    <div className="carousel" ref={ref} onScroll={onScroll}>
+    <div className="carousel" ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} onClickCapture={preventOpenAfterSwipe} role="group" aria-label={images.length > 1 ? `Photos de l’annonce, ${images.length} images` : "Photo de l’annonce"}>
       {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} fetchPriority={imageIndex === 0 ? "high" : "auto"} decoding="async" referrerPolicy="no-referrer" onLoad={() => setLoadedImages((current) => new Set(current).add(image.url))} onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
         : <div className="image-fallback"><Icon name="shield" size={42}/></div>}
     </div>
@@ -208,13 +226,13 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
     navigate(`/items/${item.id}`);
   };
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
-    <button type="button" className="feed-card-open" onClick={openItem} aria-label={`Ouvrir l’annonce ${item.title}`}>
+    <div className="feed-card-open" role="button" tabIndex={0} onClick={openItem} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openItem(); } }} aria-label={`Ouvrir l’annonce ${item.title}`}>
       <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div></div>
       <div className="card-content">
         <div className="card-title"><span>{item.title}</span><Icon name="chevron" size={20}/></div>
         <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition && conditionLabel(item.condition)].filter(Boolean).join(" · ")}</span></div>
       </div>
-    </button>
+    </div>
     <div className="card-actions"><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (!item.isRead) markRead.mutate(true); }}>Voir l’article sur Vinted <Icon name="external" size={17}/></a></div>
   </article>;
 }

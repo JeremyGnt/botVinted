@@ -164,7 +164,7 @@ export class MemoryRepository implements Repository {
   }
 
   private aggregateFeed(ownerId: string, searchId?: string): FeedItem[] {
-    const relevant = this.matches.filter((m) => m.ownerId === ownerId && (!searchId || m.searchId === searchId));
+    const relevant = this.matches.filter((m) => m.ownerId === ownerId && !m.baseline && (!searchId || m.searchId === searchId));
     const grouped = new Map<string, Match[]>();
     for (const match of relevant) grouped.set(match.itemId, [...(grouped.get(match.itemId) ?? []), match]);
     return [...grouped.entries()].flatMap(([itemId, itemMatches]) => {

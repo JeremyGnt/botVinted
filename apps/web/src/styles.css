@@ -367,6 +367,7 @@ img { display: block; max-width: 100%; }
   scrollbar-width: none;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
+  touch-action: pan-x;
 }
 .carousel::-webkit-scrollbar { display: none; }
 .carousel img, .image-fallback {

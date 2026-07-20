@@ -180,7 +180,7 @@ export class SupabaseRepository implements Repository {
     let query = this.client.from("search_matches").select(`
       item_id, first_seen_at, is_new, is_read,
       items!inner(*), saved_searches!inner(*)
-    `).eq("owner_id", ownerId).eq("saved_searches.archived", false).order("first_seen_at", { ascending: false }).limit(Math.min(200, options.limit * 4));
+    `).eq("owner_id", ownerId).eq("is_baseline", false).eq("saved_searches.archived", false).order("first_seen_at", { ascending: false }).limit(Math.min(200, options.limit * 4));
     if (options.searchId) query = query.eq("search_id", options.searchId);
     if (options.cursor) query = query.lt("first_seen_at", options.cursor);
     const now = Date.now();

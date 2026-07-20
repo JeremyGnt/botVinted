@@ -42,9 +42,70 @@ describe("filtrage défensif du feed", () => {
       mediaCacheAllowed: false
     });
 
-    await repository.persistProviderItems(search, [item("1", "Nike"), item("2", "Adidas")], true);
+    await repository.persistProviderItems(search, [item("1", "Nike"), item("2", "Adidas")], false);
 
     const feed = await repository.getFeed("owner", { range: "all", limit: 20 });
     expect(feed.items.map(({ brand }) => brand)).toEqual(["Nike"]);
+  });
+
+  it("mémorise la baseline sans afficher les offres antérieures dans le feed", async () => {
+    const repository = new MemoryRepository();
+    const input: CreateSearchInput = {
+      name: "Nouvelles Nike",
+      query: "",
+      includeTerms: [],
+      includeMode: "all",
+      excludeTerms: [],
+      market: "FR",
+      enabled: true,
+      color: "#54D6B7",
+      filters: {
+        category: "79",
+        brands: ["53"],
+        sizes: [],
+        conditions: [],
+        colors: [],
+        materials: [],
+        currency: "EUR",
+        providerSpecific: { brandLabels: { "53": "Nike" } }
+      }
+    };
+    const search = await repository.createSearch("owner", input);
+    const item = (externalId: string): CatalogItem => ({
+      provider: "test",
+      externalId,
+      market: "FR",
+      title: `Sweat Nike ${externalId}`,
+      description: "",
+      price: 20,
+      currency: "EUR",
+      url: `https://www.vinted.fr/items/${externalId}`,
+      images: [],
+      brand: "Nike",
+      size: "M",
+      publishedAt: new Date().toISOString(),
+      mediaCacheAllowed: false
+    });
+
+    await repository.persistProviderItems(search, [item("ancienne")], true);
+    expect((await repository.getFeed("owner", { range: "all", limit: 20 })).items).toEqual([]);
+
+    const baselineAt = new Date().toISOString();
+    await repository.markPollSuccess(search, {
+      ownerId: "owner",
+      searchId: search.id,
+      startedAt: baselineAt,
+      completedAt: baselineAt,
+      success: true,
+      itemCount: 1,
+      newCount: 0,
+      latencyMs: 1
+    }, 60, baselineAt);
+    const initializedSearch = await repository.getSearch("owner", search.id);
+    expect(initializedSearch?.baselineAt).toBe(baselineAt);
+
+    await repository.persistProviderItems(initializedSearch!, [item("ancienne"), item("nouvelle")], false);
+    const feed = await repository.getFeed("owner", { range: "all", limit: 20 });
+    expect(feed.items.map(({ externalId }) => externalId)).toEqual(["nouvelle"]);
   });
 });

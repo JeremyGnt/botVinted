@@ -194,7 +194,15 @@ async function collect(payload) {
           return undefined;
         }
       };
-      const imageUrlFrom = (element) => {
+      const imagesFrom = (element) => {
+        const found = [];
+        const seenUrls = new Set();
+        const add = (url, alt) => {
+          if (url && !seenUrls.has(url)) {
+            seenUrls.add(url);
+            found.push({ url, alt: alt || undefined });
+          }
+        };
         const images = [...element.querySelectorAll("img")];
         for (const image of images) {
           const picture = image.closest("picture");
@@ -211,13 +219,11 @@ async function collect(payload) {
             image.currentSrc,
             image.getAttribute("src")
           ];
-          const url = candidates.map(validImageUrl).find(Boolean);
-          if (url) return { url, alt: image.getAttribute("alt") || undefined };
+          add(candidates.map(validImageUrl).find(Boolean), image.getAttribute("alt"));
         }
         const styled = [...element.querySelectorAll("[style]")].map((node) => node.getAttribute("style")?.match(/url\(["']?([^"')]+)["']?\)/i)?.[1]);
-        const url = styled.map(validImageUrl).find(Boolean);
-        if (url) return { url };
-        return undefined;
+        for (const value of styled) add(validImageUrl(value));
+        return found;
       };
       for (const node of anchors) {
         if (!(node instanceof HTMLAnchorElement)) continue;
@@ -230,7 +236,8 @@ async function collect(payload) {
           if (root.querySelector('[data-testid$="--price-text"], [data-testid*="price"]')) break;
         }
         const read = (selector) => root.querySelector(selector)?.textContent?.trim() ?? "";
-        const image = imageUrlFrom(node) ?? imageUrlFrom(root);
+        const images = imagesFrom(node);
+        if (!images.length) images.push(...imagesFrom(root));
         const subtitle = read('[data-testid$="--description-subtitle"]');
         const [size, condition] = subtitle.split("·").map((part) => part.trim());
         result.push({
@@ -240,8 +247,9 @@ async function collect(payload) {
           brand: read('[data-testid$="--brand-text"], [data-testid*="brand"], [data-testid$="--description-title"]') || undefined,
           size: read('[data-testid$="--size-text"], [data-testid*="size"]') || size || undefined,
           condition: condition || undefined,
-          imageUrl: image?.url,
-          imageAlt: image?.alt,
+          imageUrl: images[0]?.url,
+          imageAlt: images[0]?.alt,
+          images,
           priceText: read('[data-testid$="--price-text"], [data-testid*="price"]') || root.textContent?.trim() || ""
         });
         if (result.length >= limit) break;
