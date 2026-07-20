@@ -2144,6 +2144,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .brand-results > button.selected { background: var(--accent-soft); color: var(--accent-strong); font-weight: 720; }
 .brands-step, .vinted-colors-step { display: grid; gap: 1.1rem; }
 .brand-search input, .color-search input { min-height: 3.7rem; padding-left: 1.4rem; }
+.step-hint { margin: -.35rem 0 -.1rem; color: var(--tertiary); font-size: .72rem; }
 .selected-options { display: flex; flex-wrap: wrap; gap: .4rem; }
 .selected-options button { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.15rem; padding: .35rem .55rem; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: .7rem; font-weight: 700; }
 .brand-results > p { margin: 0; padding: 1rem; color: var(--tertiary); font-size: .75rem; text-align: center; }

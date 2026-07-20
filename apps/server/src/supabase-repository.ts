@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { itemMatchesSearch } from "@pga/catalog-provider";
 import type {
   CatalogItem,
   CreateSearchInput,
@@ -178,7 +179,7 @@ export class SupabaseRepository implements Repository {
   async getFeed(ownerId: string, options: { range: string; searchId?: string; cursor?: string; limit: number }): Promise<FeedPage> {
     let query = this.client.from("search_matches").select(`
       item_id, first_seen_at, is_new, is_read,
-      items!inner(*), saved_searches!inner(id,name,color,archived)
+      items!inner(*), saved_searches!inner(*)
     `).eq("owner_id", ownerId).eq("saved_searches.archived", false).order("first_seen_at", { ascending: false }).limit(Math.min(200, options.limit * 4));
     if (options.searchId) query = query.eq("search_id", options.searchId);
     if (options.cursor) query = query.lt("first_seen_at", options.cursor);
@@ -193,6 +194,8 @@ export class SupabaseRepository implements Repository {
       const itemRow = Array.isArray(row.items) ? row.items[0] : row.items;
       const searchRow = Array.isArray(row.saved_searches) ? row.saved_searches[0] : row.saved_searches;
       if (!itemRow || !searchRow) continue;
+      const item = mapCatalogItem(itemRow);
+      if (!itemMatchesSearch(item, mapSearch(searchRow))) continue;
       const current = byItem.get(row.item_id);
       if (current) {
         current.searches.push({ id: searchRow.id, name: searchRow.name, color: searchRow.color });
@@ -200,7 +203,7 @@ export class SupabaseRepository implements Repository {
         current.isNew = current.isNew || row.is_new;
       } else {
         byItem.set(row.item_id, {
-          ...mapCatalogItem(itemRow), id: itemRow.id, firstSeenAt: row.first_seen_at,
+          ...item, id: itemRow.id, firstSeenAt: row.first_seen_at,
           isRead: row.is_read, isNew: row.is_new,
           searches: [{ id: searchRow.id, name: searchRow.name, color: searchRow.color }]
         });

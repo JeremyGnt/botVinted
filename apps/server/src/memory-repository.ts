@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { itemMatchesSearch } from "@pga/catalog-provider";
 import type {
   CatalogItem,
   CreateSearchInput,
@@ -169,11 +170,17 @@ export class MemoryRepository implements Repository {
     return [...grouped.entries()].flatMap(([itemId, itemMatches]) => {
       const item = this.items.get(itemId);
       if (!item) return [];
-      const searches = itemMatches.flatMap((match) => {
+      const validMatches = itemMatches.flatMap((match) => {
         const search = this.searches.get(match.searchId);
-        return search ? [{ id: search.id, name: search.name, color: search.color }] : [];
+        return search && itemMatchesSearch(item, search) ? [{ match, search }] : [];
       });
-      return [{ ...structuredClone(item), isRead: itemMatches.every((m) => m.isRead), isNew: itemMatches.some((m) => m.isNew), searches }];
+      if (!validMatches.length) return [];
+      return [{
+        ...structuredClone(item),
+        isRead: validMatches.every(({ match }) => match.isRead),
+        isNew: validMatches.some(({ match }) => match.isNew),
+        searches: validMatches.map(({ search }) => ({ id: search.id, name: search.name, color: search.color }))
+      }];
     }).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   }
 

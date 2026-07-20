@@ -6,6 +6,7 @@ const VINTED_ORIGIN = "https://www.vinted.fr";
 const ALLOWED_CATALOG_PATHS = new Set([
   "/catalog", "/catalog/1904-women", "/catalog/5-men", "/catalog/1193-kids", "/catalog/1918-home"
 ]);
+const CATALOG_ITEM_LINK_SELECTOR = '[data-testid="grid-item"] a[data-testid$="--overlay-link"][href*="/items/"]';
 chromium.use(StealthPlugin());
 
 let browserPromise;
@@ -166,21 +167,21 @@ async function collect(payload) {
       await consent.click({ timeout: 2_000 }).catch(() => undefined);
     }
 
-    await page.waitForSelector('a[href*="/items/"]', {
+    await page.waitForSelector(CATALOG_ITEM_LINK_SELECTOR, {
       timeout: Math.min(12_000, navigationTimeoutMs)
     }).catch(() => undefined);
     // Vinted resolves image URLs lazily. Waiting for a real CDN source avoids
     // persisting cards while their images are still only placeholders.
-    await page.waitForFunction(() => [...document.querySelectorAll('a[href*="/items/"] img')].some((image) => {
+    await page.waitForFunction((selector) => [...document.querySelectorAll(`${selector} img`)].some((image) => {
       const values = [image.currentSrc, image.getAttribute("src"), image.getAttribute("data-src"), image.getAttribute("srcset"), image.getAttribute("data-srcset")];
       return values.some((value) => value && /https?:\/\/(?:[^/]+\.)?vinted\.net\//i.test(value) && !value.startsWith("data:"));
-    }), { timeout: Math.min(8_000, navigationTimeoutMs) }).catch(() => undefined);
+    }), CATALOG_ITEM_LINK_SELECTOR, { timeout: Math.min(8_000, navigationTimeoutMs) }).catch(() => undefined);
     const challengeText = `${await page.title()} ${await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "")}`;
     if (/captcha|vérifions que vous êtes humain|verify you are human|access denied/i.test(challengeText)) {
       throw new Error("Vinted demande une vérification humaine ; aucun contournement CAPTCHA n’est exécuté");
     }
 
-    const cards = await page.locator('a[href*="/items/"]').evaluateAll((anchors, limit) => {
+    const cards = await page.locator(CATALOG_ITEM_LINK_SELECTOR).evaluateAll((anchors, limit) => {
       const seen = new Set();
       const result = [];
       const largestFromSrcSet = (value) => value?.split(",").map((candidate) => candidate.trim().split(/\s+/)[0]).filter(Boolean).at(-1);

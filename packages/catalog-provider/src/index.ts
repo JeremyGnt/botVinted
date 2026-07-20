@@ -106,6 +106,18 @@ export function normalizeSearchText(value: string): string {
     .trim();
 }
 
+function selectedFilterLabels(search: SavedSearch, key: "brandLabels" | "sizeLabels" | "colorLabels", values: string[]): string[] {
+  const labels = search.filters.providerSpecific[key];
+  const labelMap = labels && typeof labels === "object" && !Array.isArray(labels)
+    ? labels as Record<string, unknown>
+    : {};
+  return values.flatMap((value) => {
+    if (!/^\d+$/.test(value)) return [value];
+    const label = labelMap[value];
+    return typeof label === "string" && label.trim() ? [label] : [];
+  });
+}
+
 export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boolean {
   const haystack = normalizeSearchText([item.title, item.description, item.brand, item.size, item.color].filter(Boolean).join(" "));
   const query = normalizeSearchText(search.query);
@@ -116,15 +128,18 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
     : inclusions.some((term) => haystack.includes(term)));
   if (!includeOk || search.excludeTerms.map(normalizeSearchText).some((term) => haystack.includes(term))) return false;
   const { brands, sizes, colors, conditions, minPrice, maxPrice, sellerCountry } = search.filters;
-  const legacyBrands = brands.filter((value) => !/^\d+$/.test(value));
-  const legacySizes = sizes.filter((value) => !/^\d+$/.test(value));
-  const legacyColors = colors.filter((value) => !/^\d+$/.test(value));
-  if (legacyBrands.length && (!item.brand || !legacyBrands.map(normalizeSearchText).includes(normalizeSearchText(item.brand)))) return false;
-  if (legacySizes.length) {
+  const selectedBrands = selectedFilterLabels(search, "brandLabels", brands).map(normalizeSearchText);
+  const selectedSizes = selectedFilterLabels(search, "sizeLabels", sizes);
+  const selectedColors = selectedFilterLabels(search, "colorLabels", colors).map(normalizeSearchText);
+  if (selectedBrands.length && (!item.brand || !selectedBrands.includes(normalizeSearchText(item.brand)))) return false;
+  if (selectedSizes.length) {
     const itemSizes = (item.size ?? "").split(/\s*\/\s*|\s*,\s*/).map(normalizeSearchText).filter(Boolean);
-    if (!legacySizes.map(normalizeSearchText).some((size) => itemSizes.includes(size))) return false;
+    const acceptedSizes = selectedSizes.flatMap((size) => size.split(/\s*\/\s*|\s*,\s*/)).map(normalizeSearchText).filter(Boolean);
+    if (!acceptedSizes.some((size) => itemSizes.includes(size))) return false;
   }
-  if (legacyColors.length && (!item.color || !legacyColors.includes(item.color))) return false;
+  // Catalog cards do not always expose their color. Validate it when present;
+  // otherwise the native Vinted URL remains the source of truth for this filter.
+  if (selectedColors.length && item.color && !selectedColors.includes(normalizeSearchText(item.color))) return false;
   if (conditions.length && (!item.condition || !conditions.includes(item.condition))) return false;
   if (sellerCountry && item.sellerCountry !== sellerCountry) return false;
   if (minPrice !== undefined && item.price < minPrice) return false;

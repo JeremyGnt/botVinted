@@ -27,6 +27,33 @@ describe("matching du provider", () => {
     expect(itemMatchesSearch({ ...item, size: "S / 36 / 8" }, { ...search, filters: { ...search.filters, sizes: ["36"] } })).toBe(true);
   });
 
+  it("applique les libellés associés aux identifiants de marque Vinted", () => {
+    const vintedSearch = {
+      ...search,
+      includeTerms: [],
+      filters: {
+        ...search.filters,
+        brands: ["53"],
+        providerSpecific: { brandLabels: { "53": "Nike" } }
+      }
+    };
+    expect(itemMatchesSearch({ ...item, brand: "Nike" }, vintedSearch)).toBe(true);
+    expect(itemMatchesSearch({ ...item, brand: "Adidas" }, vintedSearch)).toBe(false);
+  });
+
+  it("applique les libellés composites associés aux identifiants de taille Vinted", () => {
+    const vintedSearch = {
+      ...search,
+      filters: {
+        ...search.filters,
+        sizes: ["5"],
+        providerSpecific: { sizeLabels: { "5": "M / 38 / 10" } }
+      }
+    };
+    expect(itemMatchesSearch({ ...item, size: "M" }, vintedSearch)).toBe(true);
+    expect(itemMatchesSearch({ ...item, size: "L" }, vintedSearch)).toBe(false);
+  });
+
   it("assimile tshirt et T-shirt", () => {
     expect(itemMatchesSearch({ ...item, title: "T-shirt neuf" }, { ...search, query: "tshirt", includeTerms: [] })).toBe(true);
   });
