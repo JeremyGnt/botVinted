@@ -25,15 +25,22 @@ const searchQuerySchema = z.string().trim().max(80).refine(
   "Utilisez au maximum 2 mots-clés séparés par un espace"
 );
 
+const searchNameSchema = z.string().trim().min(2).max(80);
+const includeTermsSchema = z.array(z.string().trim().min(1).max(80)).max(20);
+const includeModeSchema = z.enum(["all", "any"]);
+const excludeTermsSchema = z.array(z.string().trim().min(1).max(80)).max(30);
+const marketSchema = z.string().length(2);
+const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
 const createSearchBaseSchema = z.object({
-  name: z.string().trim().min(2).max(80),
+  name: searchNameSchema,
   query: searchQuerySchema.default(""),
-  includeTerms: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
-  includeMode: z.enum(["all", "any"]).default("all"),
-  excludeTerms: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
-  market: z.string().length(2).default("FR"),
+  includeTerms: includeTermsSchema.default([]),
+  includeMode: includeModeSchema.default("all"),
+  excludeTerms: excludeTermsSchema.default([]),
+  market: marketSchema.default("FR"),
   enabled: z.boolean().default(true),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#54D6B7"),
+  color: colorSchema.default("#54D6B7"),
   filters: searchFiltersSchema.default({
     brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {}
   })
@@ -44,7 +51,19 @@ export const createSearchSchema = createSearchBaseSchema.refine(
   { message: "Le type de produit est obligatoire", path: ["filters", "category"] }
 );
 
-export const updateSearchSchema = createSearchBaseSchema.partial().extend({
+// Keep PATCH fields genuinely optional. Calling partial() on the creation
+// schema would retain its defaults and turn { enabled } into a full payload,
+// overwriting the saved filters with empty values.
+export const updateSearchSchema = z.object({
+  name: searchNameSchema.optional(),
+  query: searchQuerySchema.optional(),
+  includeTerms: includeTermsSchema.optional(),
+  includeMode: includeModeSchema.optional(),
+  excludeTerms: excludeTermsSchema.optional(),
+  market: marketSchema.optional(),
+  enabled: z.boolean().optional(),
+  color: colorSchema.optional(),
+  filters: searchFiltersSchema.optional(),
   archived: z.boolean().optional()
 });
 

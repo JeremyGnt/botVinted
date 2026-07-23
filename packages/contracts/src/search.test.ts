@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSearchSchema } from "./index";
+import { createSearchSchema, updateSearchSchema } from "./index";
 
 const validSearch = {
   name: "Nike vintage",
@@ -26,5 +26,10 @@ describe("validation d’une alerte Vinted", () => {
     expect(createSearchSchema.safeParse(validSearch).success).toBe(true);
     expect(createSearchSchema.safeParse({ ...validSearch, query: "nike air max" }).success).toBe(false);
     expect(createSearchSchema.safeParse({ ...validSearch, query: "nike  vintage" }).success).toBe(false);
+  });
+
+  it("ne complète pas un PATCH ON/OFF avec les valeurs par défaut", () => {
+    expect(updateSearchSchema.parse({ enabled: false })).toEqual({ enabled: false });
+    expect(updateSearchSchema.parse({ enabled: true })).toEqual({ enabled: true });
   });
 });

@@ -60,6 +60,55 @@ describe("API PGA", () => {
     expect((await response.json() as { name: string }).name).toBe("Mérinos");
   });
 
+  it("active et désactive une recherche sans effacer ses filtres", async () => {
+    const config = {
+      ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
+      ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
+      ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+    };
+    const repository = new MemoryRepository();
+    const { app } = createApp({ config, repository, provider: new TestCatalogProvider(), startWorker: false });
+    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
+      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
+      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
+    }));
+    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const filters = {
+      category: "79",
+      brands: ["53"],
+      sizes: ["4"],
+      conditions: ["very_good"],
+      colors: ["12"],
+      materials: [],
+      minPrice: 15,
+      maxPrice: 80,
+      currency: "EUR",
+      providerSpecific: {
+        categoryLabel: "Vestes",
+        brandLabels: { "53": "Nike" },
+        sizeLabels: { "4": "M" }
+      }
+    };
+    const search = await repository.createSearch(config.ownerId, {
+      name: "Vestes Nike", query: "nike", includeTerms: [], includeMode: "all", excludeTerms: [],
+      market: "FR", enabled: true, color: "#54D6B7", filters
+    });
+
+    for (const enabled of [false, true]) {
+      const response = await app.handle(new Request(`http://localhost/api/searches/${search.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", origin: "http://localhost:5173", cookie },
+        body: JSON.stringify({ enabled })
+      }));
+      expect(response.status).toBe(200);
+      const updated = await response.json() as SavedSearch;
+      expect(updated.enabled).toBe(enabled);
+      expect(updated.filters).toEqual(filters);
+      expect(updated.name).toBe("Vestes Nike");
+      expect(updated.query).toBe("nike");
+    }
+  });
+
   it("refuse une origine inconnue", async () => {
     const { app } = testApp();
     const response = await app.handle(new Request("http://localhost/api/searches", {
