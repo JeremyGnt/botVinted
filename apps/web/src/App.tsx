@@ -1,5 +1,5 @@
 import {
-  useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode
+  useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject
 } from "react";
 import {
   useInfiniteQuery, useMutation, useQuery, useQueryClient
@@ -159,13 +159,15 @@ function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<unkno
     spring.current = springValue({ from: latestDistance.current, target, damping, response, onUpdate: updateDistance, onComplete });
   };
   const onTouchStart = (event: React.TouchEvent) => {
-    if (window.scrollY <= 0 && !refreshing.current) {
+    const scrollTop = event.currentTarget.closest<HTMLElement>(".app-content")?.scrollTop ?? window.scrollY;
+    if (scrollTop <= 0 && !refreshing.current) {
       spring.current?.();
       startY.current = event.touches[0]?.clientY ?? 0;
     }
   };
   const onTouchMove = (event: React.TouchEvent) => {
-    if (!startY.current || window.scrollY > 0) return;
+    const scrollTop = event.currentTarget.closest<HTMLElement>(".app-content")?.scrollTop ?? window.scrollY;
+    if (!startY.current || scrollTop > 0) return;
     const delta = Math.max(0, (event.touches[0]?.clientY ?? 0) - startY.current);
     updateDistance(rubberband(delta, 150));
   };
@@ -965,11 +967,6 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   const ratingLabel = typeof sellerData.sellerRating === "number"
     ? `★ ${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(sellerData.sellerRating)}/5${typeof reviewCount === "number" ? ` · ${new Intl.NumberFormat("fr-FR").format(reviewCount)} avis` : ""}`
     : reviewCount === 0 ? "Aucun avis" : seller.isFetching ? "Chargement de la note…" : "Note indisponible";
-  const detailChips = [
-    data.brand || data.title,
-    data.size,
-    data.condition && conditionLabel(data.condition)
-  ].filter((detail): detail is string => Boolean(detail));
   return <main className="detail-page">
     <section className="detail-hero" aria-label={`Aperçu de ${data.title}`}>
       <div className="detail-header">
@@ -979,9 +976,6 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
       <div className="detail-hero-meta">
         <span className="detail-hero-age">{relativeDate(data.firstSeenAt, now)}</span>
         <strong className="detail-hero-price">{formatPrice(data.price, data.currency)}</strong>
-        <div className="detail-hero-chips" aria-label="Détails de l’annonce">
-          {detailChips.map((detail, index) => <span key={`${detail}-${index}`}>{detail}</span>)}
-        </div>
       </div>
       <a className="card-vinted-link detail-vinted-link" href={data.url} target="_blank" rel="noopener noreferrer" aria-label={`Voir ${data.title} sur Vinted`} title="Voir sur Vinted">
         <Icon name="arrow-up-right" size={23}/>
@@ -1109,23 +1103,25 @@ function BottomNav() {
   </nav>;
 }
 
-function BackToTop() {
+function BackToTop({ scrollContainer }: { scrollContainer: RefObject<HTMLElement | null> }) {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
+    const container = scrollContainer.current;
+    const scrollTarget: HTMLElement | Window = container ?? window;
     let frame = 0;
     const updateVisibility = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setVisible(window.scrollY > 480));
+      frame = requestAnimationFrame(() => setVisible((container?.scrollTop ?? window.scrollY) > 480));
     };
     updateVisibility();
-    window.addEventListener("scroll", updateVisibility, { passive: true });
+    scrollTarget.addEventListener("scroll", updateVisibility, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", updateVisibility);
+      scrollTarget.removeEventListener("scroll", updateVisibility);
     };
-  }, []);
+  }, [scrollContainer]);
   if (!visible) return null;
-  const scrollToTop = () => window.scrollTo({
+  const scrollToTop = () => (scrollContainer.current ?? window).scrollTo({
     top: 0,
     behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
   });
@@ -1134,7 +1130,8 @@ function BackToTop() {
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+  const contentRef = useRef<HTMLElement>(null);
+  return <div className={`app-shell tab-${tab}`}><main ref={contentRef} className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop scrollContainer={contentRef}/>} {tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {

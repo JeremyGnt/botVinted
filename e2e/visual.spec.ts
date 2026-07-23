@@ -31,3 +31,29 @@ test("restaure le viewport après la reprise de la PWA", async ({ page }) => {
 
   await expect(viewport).toHaveAttribute("content", configuredViewport!);
 });
+
+test("garde la navigation fixe pendant le scroll du feed", async ({ page }) => {
+  await authenticate(page);
+
+  const navigation = page.getByRole("navigation", { name: "Navigation principale" });
+  const feed = page.locator(".app-content");
+  await feed.evaluate((element) => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "200vh";
+    spacer.setAttribute("aria-hidden", "true");
+    element.append(spacer);
+  });
+
+  const initialPosition = await navigation.boundingBox();
+  await feed.evaluate((element) => element.scrollTo({ top: 600, behavior: "instant" }));
+  await expect.poll(() => feed.evaluate((element) => element.scrollTop)).toBeGreaterThan(500);
+  const scrolledPosition = await navigation.boundingBox();
+
+  expect(initialPosition).not.toBeNull();
+  expect(scrolledPosition).not.toBeNull();
+  expect(scrolledPosition?.y).toBeCloseTo(initialPosition?.y ?? 0, 1);
+  expect(scrolledPosition?.x).toBeCloseTo(initialPosition?.x ?? 0, 1);
+
+  await page.getByRole("button", { name: "Remonter en haut du feed" }).click();
+  await expect.poll(() => feed.evaluate((element) => element.scrollTop)).toBeLessThan(1);
+});
