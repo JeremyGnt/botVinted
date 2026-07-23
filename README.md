@@ -137,11 +137,13 @@ VINTED_HEADLESS=true
 VINTED_MIN_INTERVAL_SECONDS=20
 VINTED_NAVIGATION_TIMEOUT_SECONDS=25
 VINTED_MAX_ITEMS=100
+VINTED_MAX_SESSION_NAVIGATIONS=30
+VINTED_MAX_SESSION_MINUTES=20
 PROVIDER_TIMEOUT_SECONDS=60
 POLL_INTERVAL_SECONDS=20
 ```
 
-Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Les mots-clés, la catégorie, les marques, les tailles, l’état, les couleurs et les bornes de prix sont envoyés avec les identifiants et paramètres natifs du catalogue Vinted.
+Une valeur `VINTED_MIN_INTERVAL_SECONDS` inférieure à 20 est automatiquement relevée. Le séquenceur est partagé par toutes les recherches du processus : plusieurs radars sont donc servis successivement, jamais en rafale. Les mots-clés, la catégorie, les marques, les tailles, l’état, les couleurs et les bornes de prix sont envoyés avec les identifiants et paramètres natifs du catalogue Vinted. Chromium est recyclé après 30 navigations ou 20 minutes et redémarré automatiquement après un crash de renderer ou un timeout.
 
 La cadence de 20 secondes suit la limite autorisée. Le worker mesure la durée de collecte et la latence p50/p95, applique un timeout configurable et un backoff jusqu’à 15 minutes.
 

@@ -19,4 +19,6 @@ test("affiche le radar et permet de créer une recherche", async ({ page }, test
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Créer l’alerte" }).click();
   await expect(page.getByText(searchName, { exact: true })).toBeVisible();
+  await page.locator(".search-card").filter({ hasText: searchName }).getByRole("button", { name: "Copier le lien" }).click();
+  await expect(page.getByText("Lien Vinted copié", { exact: true })).toBeVisible();
 });

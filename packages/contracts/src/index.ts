@@ -70,6 +70,46 @@ export interface SavedSearch extends CreateSearchInput {
   updatedAt: string;
 }
 
+const VINTED_ORIGIN = "https://www.vinted.fr";
+const VINTED_CATEGORY_PATHS: Record<string, string> = {
+  women: "/catalog/1904-women",
+  men: "/catalog/5-men",
+  kids: "/catalog/1193-kids",
+  home: "/catalog/1918-home"
+};
+const VINTED_STATUS_IDS: Record<string, string> = {
+  new: "6",
+  new_without_tags: "1",
+  very_good: "2",
+  good: "3",
+  satisfactory: "4"
+};
+
+/**
+ * Builds the exact catalog URL opened by the Playwright provider.
+ * Keeping this in the shared contract makes the copied UI link and the bot
+ * navigation impossible to drift apart.
+ */
+export function buildVintedSearchUrl(search: SavedSearch): string {
+  const category = search.filters.category;
+  const categoryPath = category && !/^\d+$/.test(category) ? VINTED_CATEGORY_PATHS[category] : undefined;
+  const url = new URL(categoryPath ?? "/catalog", VINTED_ORIGIN);
+  if (category && /^\d+$/.test(category)) url.searchParams.append("catalog[]", category);
+  if (search.query.trim()) url.searchParams.set("search_text", search.query.trim());
+  url.searchParams.set("order", "newest_first");
+  if (search.filters.minPrice !== undefined) url.searchParams.set("price_from", String(search.filters.minPrice));
+  if (search.filters.maxPrice !== undefined) url.searchParams.set("price_to", String(search.filters.maxPrice));
+  url.searchParams.set("currency", search.filters.currency || "EUR");
+  for (const condition of search.filters.conditions) {
+    const statusId = VINTED_STATUS_IDS[condition];
+    if (statusId) url.searchParams.append("status_ids[]", statusId);
+  }
+  for (const brand of search.filters.brands) if (/^\d+$/.test(brand)) url.searchParams.append("brand_ids[]", brand);
+  for (const size of search.filters.sizes) if (/^\d+$/.test(size)) url.searchParams.append("size_ids[]", size);
+  for (const color of search.filters.colors) if (/^\d+$/.test(color)) url.searchParams.append("color_ids[]", color);
+  return url.toString();
+}
+
 export interface ItemImage {
   url: string;
   width?: number;

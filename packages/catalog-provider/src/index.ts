@@ -8,9 +8,12 @@ import type {
   VintedFilterCatalog,
   VintedSizeGroup
 } from "@pga/contracts";
+import { buildVintedSearchUrl } from "@pga/contracts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
+
+export { buildVintedSearchUrl } from "@pga/contracts";
 
 export interface CatalogProvider {
   readonly name: string;
@@ -131,8 +134,11 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
   const selectedBrands = selectedFilterLabels(search, "brandLabels", brands).map(normalizeSearchText);
   const selectedSizes = selectedFilterLabels(search, "sizeLabels", sizes);
   const selectedColors = selectedFilterLabels(search, "colorLabels", colors).map(normalizeSearchText);
-  if (selectedBrands.length && (!item.brand || !selectedBrands.includes(normalizeSearchText(item.brand)))) return false;
-  if (selectedSizes.length) {
+  // Vinted already applies these filters in the native catalog URL. Catalog
+  // cards do not expose every field for every category, so only reject a card
+  // when the corresponding value is actually present and contradicts it.
+  if (selectedBrands.length && item.brand && !selectedBrands.includes(normalizeSearchText(item.brand))) return false;
+  if (selectedSizes.length && item.size && !normalizeCondition(item.size)) {
     const itemSizes = (item.size ?? "").split(/\s*\/\s*|\s*,\s*/).map(normalizeSearchText).filter(Boolean);
     const acceptedSizes = selectedSizes.flatMap((size) => size.split(/\s*\/\s*|\s*,\s*/)).map(normalizeSearchText).filter(Boolean);
     if (!acceptedSizes.some((size) => itemSizes.includes(size))) return false;
@@ -140,7 +146,7 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
   // Catalog cards do not always expose their color. Validate it when present;
   // otherwise the native Vinted URL remains the source of truth for this filter.
   if (selectedColors.length && item.color && !selectedColors.includes(normalizeSearchText(item.color))) return false;
-  if (conditions.length && (!item.condition || !conditions.includes(item.condition))) return false;
+  if (conditions.length && item.condition && !conditions.includes(item.condition)) return false;
   if (sellerCountry && item.sellerCountry !== sellerCountry) return false;
   if (minPrice !== undefined && item.price < minPrice) return false;
   if (maxPrice !== undefined && item.price > maxPrice) return false;
@@ -149,19 +155,7 @@ export function itemMatchesSearch(item: CatalogItem, search: SavedSearch): boole
 
 const VINTED_ORIGIN = "https://www.vinted.fr";
 const MIN_VINTED_INTERVAL_MS = 20_000;
-const VINTED_CATEGORY_PATHS: Record<string, string> = {
-  women: "/catalog/1904-women",
-  men: "/catalog/5-men",
-  kids: "/catalog/1193-kids",
-  home: "/catalog/1918-home"
-};
-const VINTED_STATUS_IDS: Record<string, string> = {
-  new: "6",
-  new_without_tags: "1",
-  very_good: "2",
-  good: "3",
-  satisfactory: "4"
-};
+const LEGACY_VINTED_CATEGORIES = new Set(["women", "men", "kids", "home"]);
 
 interface RawVintedCard {
   href: string;
@@ -193,6 +187,7 @@ interface HelperResponse {
 }
 
 interface PendingHelperRequest {
+  child: ChildProcessWithoutNullStreams;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -261,24 +256,10 @@ function normalizeCondition(value: string | undefined): string | undefined {
   return undefined;
 }
 
-export function buildVintedSearchUrl(search: SavedSearch): string {
-  const category = search.filters.category;
-  const categoryPath = category && !/^\d+$/.test(category) ? VINTED_CATEGORY_PATHS[category] : undefined;
-  const url = new URL(categoryPath ?? "/catalog", VINTED_ORIGIN);
-  if (category && /^\d+$/.test(category)) url.searchParams.append("catalog[]", category);
-  if (search.query.trim()) url.searchParams.set("search_text", search.query.trim());
-  url.searchParams.set("order", "newest_first");
-  if (search.filters.minPrice !== undefined) url.searchParams.set("price_from", String(search.filters.minPrice));
-  if (search.filters.maxPrice !== undefined) url.searchParams.set("price_to", String(search.filters.maxPrice));
-  url.searchParams.set("currency", search.filters.currency || "EUR");
-  for (const condition of search.filters.conditions) {
-    const statusId = VINTED_STATUS_IDS[condition];
-    if (statusId) url.searchParams.append("status_ids[]", statusId);
-  }
-  for (const brand of search.filters.brands) if (/^\d+$/.test(brand)) url.searchParams.append("brand_ids[]", brand);
-  for (const size of search.filters.sizes) if (/^\d+$/.test(size)) url.searchParams.append("size_ids[]", size);
-  for (const color of search.filters.colors) if (/^\d+$/.test(color)) url.searchParams.append("color_ids[]", color);
-  return url.toString();
+function conditionFromCard(card: RawVintedCard): string | undefined {
+  const imageCondition = card.imageAlt?.match(/(?:état|condition)\s*:\s*([^,|]+)/i)?.[1];
+  const textCondition = card.text.match(/(neuf avec étiquette|neuf sans étiquette|très bon état|bon état|satisfaisant)/i)?.[1];
+  return normalizeCondition(card.condition) ?? normalizeCondition(imageCondition) ?? normalizeCondition(textCondition);
 }
 
 export class VintedPlaywrightProvider implements CatalogProvider {
@@ -385,7 +366,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   private async collect(search: SavedSearch): Promise<ProviderSearchResult> {
     if (search.market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${search.market}`);
     const unsupported = [
-      search.filters.category && !/^\d+$/.test(search.filters.category) && !VINTED_CATEGORY_PATHS[search.filters.category] ? "catégorie" : "",
+      search.filters.category && !/^\d+$/.test(search.filters.category) && !LEGACY_VINTED_CATEGORIES.has(search.filters.category) ? "catégorie" : "",
       search.filters.materials.length ? "matières" : "",
       search.filters.pattern ? "motif" : "",
       search.filters.sellerCountry ? "pays vendeur" : ""
@@ -418,7 +399,9 @@ export class VintedPlaywrightProvider implements CatalogProvider {
       if (!externalId || price === null) return [];
       const href = new URL(card.href, VINTED_ORIGIN).toString();
       const title = titleFromCard(card, href);
-      const size = optionalText(card.size) ?? card.text.match(/taille\s*:?\s*([^\n·|]+)/i)?.[1]?.trim();
+      const rawSize = optionalText(card.size) ?? card.text.match(/taille\s*:?\s*([^\n·|]+)/i)?.[1]?.trim();
+      const size = rawSize && !normalizeCondition(rawSize) ? rawSize : undefined;
+      const condition = conditionFromCard(card);
       const images: Array<{ url: string; alt?: string }> = (card.images ?? []).flatMap((image) => {
         const url = httpUrl(image.url);
         const alt = optionalText(image.alt);
@@ -438,7 +421,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
         images: images.map((image) => ({ url: image.url, alt: image.alt || card.imageAlt || title })),
         brand: optionalText(card.brand),
         size: optionalText(size),
-        condition: normalizeCondition(card.condition),
+        condition,
         publishedAt: fetchedAt,
         mediaCacheAllowed: false,
         metadata: { publishedAtSource: "first-seen", collection: "playwright-stealth" }
@@ -489,7 +472,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
         return;
       }
       const pending = this.pendingRequests.get(response.id);
-      if (!pending) return;
+      if (!pending || pending.child !== child) return;
       clearTimeout(pending.timer);
       this.pendingRequests.delete(response.id);
       if (response.ok) pending.resolve(response.result);
@@ -503,14 +486,31 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     child.once("exit", (code, signal) => {
       const details = this.helperErrors.length ? ` — ${this.helperErrors.join(" | ")}` : "";
       const error = new Error(`Le processus navigateur Vinted s’est arrêté (${signal ?? code ?? "inconnu"})${details}`);
-      for (const pending of this.pendingRequests.values()) {
+      for (const [id, pending] of this.pendingRequests) {
+        if (pending.child !== child) continue;
         clearTimeout(pending.timer);
         pending.reject(error);
+        this.pendingRequests.delete(id);
       }
-      this.pendingRequests.clear();
-      if (this.helperProcess === child) this.helperProcess = null;
-      this.helperPromise = null;
+      if (this.helperProcess === child) {
+        this.helperProcess = null;
+        this.helperPromise = null;
+      }
     });
+  }
+
+  private invalidateHelper(child: ChildProcessWithoutNullStreams, error: Error): void {
+    for (const [id, pending] of this.pendingRequests) {
+      if (pending.child !== child) continue;
+      clearTimeout(pending.timer);
+      pending.reject(error);
+      this.pendingRequests.delete(id);
+    }
+    if (this.helperProcess === child) {
+      this.helperProcess = null;
+      this.helperPromise = null;
+    }
+    if (child.exitCode === null) child.kill("SIGKILL");
   }
 
   private async helperRequest<T>(type: "health" | "collect" | "filters" | "brands" | "close", payload: object, timeoutMs: number): Promise<T> {
@@ -518,19 +518,17 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     const id = ++this.helperRequestId;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pendingRequests.delete(id);
-        reject(new Error(`Délai dépassé pour la commande navigateur « ${type} »`));
+        this.invalidateHelper(child, new Error(`Délai dépassé pour la commande navigateur « ${type} » ; session Chromium redémarrée`));
       }, timeoutMs);
       this.pendingRequests.set(id, {
+        child,
         resolve: (value) => resolve(value as T),
         reject,
         timer
       });
       child.stdin.write(`${JSON.stringify({ id, type, payload })}\n`, (error) => {
         if (!error) return;
-        clearTimeout(timer);
-        this.pendingRequests.delete(id);
-        reject(error);
+        this.invalidateHelper(child, error);
       });
     });
   }

@@ -6,20 +6,35 @@ const VINTED_ORIGIN = "https://www.vinted.fr";
 const ALLOWED_CATALOG_PATHS = new Set([
   "/catalog", "/catalog/1904-women", "/catalog/5-men", "/catalog/1193-kids", "/catalog/1918-home"
 ]);
-const CATALOG_ITEM_LINK_SELECTOR = '[data-testid="grid-item"] a[data-testid$="--overlay-link"][href*="/items/"]';
+const CATALOG_ITEM_LINK_SELECTOR = '[data-testid="grid-item"] a[href*="/items/"], main a[href*="/items/"]';
 chromium.use(StealthPlugin());
 
 let browserPromise;
 let contextPromise;
 let apiPagePromise;
+let resetPromise;
+let browserStartedAt = 0;
+let navigationCount = 0;
 let closing = false;
+
+const maxSessionNavigations = Math.max(5, Number(process.env.VINTED_MAX_SESSION_NAVIGATIONS) || 30);
+const maxSessionAgeMs = Math.max(5 * 60_000, (Number(process.env.VINTED_MAX_SESSION_MINUTES) || 20) * 60_000);
 
 async function browser() {
   if (closing) throw new Error("Le navigateur est en cours d’arrêt");
   if (!browserPromise) {
-    browserPromise = chromium.launch({ headless: process.env.VINTED_HELPER_HEADLESS !== "false" })
+    browserPromise = chromium.launch({
+      headless: process.env.VINTED_HELPER_HEADLESS !== "false",
+      // Railway/Docker commonly exposes a very small /dev/shm. Chromium renderers
+      // otherwise accumulate there until every subsequent page.goto crashes.
+      args: ["--disable-dev-shm-usage"]
+    }).then((instance) => {
+      browserStartedAt = Date.now();
+      return instance;
+    })
       .catch((error) => {
         browserPromise = undefined;
+        browserStartedAt = 0;
         throw error;
       });
   }
@@ -32,6 +47,7 @@ async function context() {
       locale: "fr-FR",
       timezoneId: "Europe/Paris",
       viewport: { width: 1440, height: 1000 },
+      serviceWorkers: "block",
       extraHTTPHeaders: { "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.7" }
     })).catch((error) => {
       contextPromise = undefined;
@@ -41,9 +57,73 @@ async function context() {
   return contextPromise;
 }
 
+async function resetBrowserSession() {
+  if (resetPromise) return resetPromise;
+  const staleApiPage = apiPagePromise;
+  const staleContext = contextPromise;
+  const staleBrowser = browserPromise;
+  apiPagePromise = undefined;
+  contextPromise = undefined;
+  browserPromise = undefined;
+  browserStartedAt = 0;
+  navigationCount = 0;
+  resetPromise = (async () => {
+    const activeApiPage = await staleApiPage?.catch(() => null);
+    await activeApiPage?.close().catch(() => undefined);
+    const activeContext = await staleContext?.catch(() => null);
+    await activeContext?.close().catch(() => undefined);
+    const activeBrowser = await staleBrowser?.catch(() => null);
+    await activeBrowser?.close().catch(() => undefined);
+  })().finally(() => {
+    resetPromise = undefined;
+  });
+  return resetPromise;
+}
+
+async function prepareNavigation() {
+  const expired = browserStartedAt > 0 && Date.now() - browserStartedAt >= maxSessionAgeMs;
+  if (navigationCount >= maxSessionNavigations || expired) await resetBrowserSession();
+  navigationCount += 1;
+}
+
+function recoverableBrowserError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /page crashed|target (?:page|context|browser).*closed|browser.*(?:closed|disconnected)|has been closed|navigation.*timeout|page\.goto: timeout/i.test(message);
+}
+
+async function withBrowserRecovery(task) {
+  try {
+    return await task();
+  } catch (error) {
+    if (!recoverableBrowserError(error) || closing) throw error;
+    await resetBrowserSession();
+    try {
+      return await task();
+    } catch (retryError) {
+      await resetBrowserSession();
+      throw retryError;
+    }
+  }
+}
+
+async function health() {
+  return withBrowserRecovery(async () => {
+    const instance = await browser();
+    if (!instance.isConnected()) throw new Error("Browser disconnected");
+    const page = await (await context()).newPage();
+    try {
+      const responsive = await page.evaluate(() => true);
+      return { connected: responsive && instance.isConnected() };
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  });
+}
+
 async function apiPage(navigationTimeoutMs = 25_000) {
   if (!apiPagePromise) {
     apiPagePromise = (async () => {
+      await prepareNavigation();
       const page = await (await context()).newPage();
       const response = await page.goto(`${VINTED_ORIGIN}/catalog?search_text=`, {
         waitUntil: "domcontentloaded",
@@ -140,13 +220,14 @@ async function brands(payload) {
   return apiGet(`/api/v2/brands?keyword=${encodeURIComponent(keyword)}`, navigationTimeoutMs);
 }
 
-async function collect(payload) {
+async function collectOnce(payload) {
   const url = new URL(payload.url);
   if (url.origin !== VINTED_ORIGIN || !ALLOWED_CATALOG_PATHS.has(url.pathname)) {
     throw new Error("Navigation refusée hors du catalogue Vinted autorisé");
   }
   const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
   const maxItems = Math.min(100, Math.max(1, Number(payload.maxItems) || 100));
+  await prepareNavigation();
   const page = await (await context()).newPage();
   try {
     await page.route("**/*", async (route) => {
@@ -172,10 +253,12 @@ async function collect(payload) {
     }).catch(() => undefined);
     // Vinted resolves image URLs lazily. Waiting for a real CDN source avoids
     // persisting cards while their images are still only placeholders.
-    await page.waitForFunction((selector) => [...document.querySelectorAll(`${selector} img`)].some((image) => {
-      const values = [image.currentSrc, image.getAttribute("src"), image.getAttribute("data-src"), image.getAttribute("srcset"), image.getAttribute("data-srcset")];
-      return values.some((value) => value && /https?:\/\/(?:[^/]+\.)?vinted\.net\//i.test(value) && !value.startsWith("data:"));
-    }), CATALOG_ITEM_LINK_SELECTOR, { timeout: Math.min(8_000, navigationTimeoutMs) }).catch(() => undefined);
+    await page.waitForFunction((selector) => [...document.querySelectorAll(selector)].some((anchor) =>
+      [...anchor.querySelectorAll("img")].some((image) => {
+        const values = [image.currentSrc, image.getAttribute("src"), image.getAttribute("data-src"), image.getAttribute("srcset"), image.getAttribute("data-srcset")];
+        return values.some((value) => value && /https?:\/\/(?:[^/]+\.)?vinted\.net\//i.test(value) && !value.startsWith("data:"));
+      })
+    ), CATALOG_ITEM_LINK_SELECTOR, { timeout: Math.min(8_000, navigationTimeoutMs) }).catch(() => undefined);
     const challengeText = `${await page.title()} ${await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "")}`;
     if (/captcha|vérifions que vous êtes humain|verify you are human|access denied/i.test(challengeText)) {
       throw new Error("Vinted demande une vérification humaine ; aucun contournement CAPTCHA n’est exécuté");
@@ -239,7 +322,10 @@ async function collect(payload) {
         const images = imagesFrom(node);
         if (!images.length) images.push(...imagesFrom(root));
         const subtitle = read('[data-testid$="--description-subtitle"]');
-        const [size, condition] = subtitle.split("·").map((part) => part.trim());
+        const subtitleParts = subtitle.split("·").map((part) => part.trim()).filter(Boolean);
+        const conditionPattern = /^(?:neuf avec étiquette|neuf sans étiquette|très bon état|bon état|satisfaisant)$/i;
+        const condition = subtitleParts.findLast((part) => conditionPattern.test(part));
+        const size = subtitleParts.filter((part) => part !== condition).join(" · ") || undefined;
         result.push({
           href,
           text: root.textContent?.trim() ?? "",
@@ -256,18 +342,22 @@ async function collect(payload) {
       }
       return result;
     }, maxItems);
+    if (cards.length === 0 && !/aucun (?:article|résultat)|0 résultat|no (?:items|results)|nothing found/i.test(challengeText)) {
+      throw new Error("Aucune carte Vinted détectée alors que la page ne signale pas une recherche vide");
+    }
     return { cards };
   } finally {
     await page.close().catch(() => undefined);
   }
 }
 
+async function collect(payload) {
+  return withBrowserRecovery(() => collectOnce(payload));
+}
+
 async function close() {
   closing = true;
-  const activeContext = await contextPromise?.catch(() => null);
-  await activeContext?.close().catch(() => undefined);
-  const activeBrowser = await browserPromise?.catch(() => null);
-  await activeBrowser?.close().catch(() => undefined);
+  await resetBrowserSession();
 }
 
 function respond(message) {
@@ -280,10 +370,10 @@ lines.on("line", async (line) => {
   try {
     command = JSON.parse(line);
     let result;
-    if (command.type === "health") result = { connected: (await browser()).isConnected() };
+    if (command.type === "health") result = await health();
     else if (command.type === "collect") result = await collect(command.payload ?? {});
-    else if (command.type === "filters") result = await filters(command.payload ?? {});
-    else if (command.type === "brands") result = await brands(command.payload ?? {});
+    else if (command.type === "filters") result = await withBrowserRecovery(() => filters(command.payload ?? {}));
+    else if (command.type === "brands") result = await withBrowserRecovery(() => brands(command.payload ?? {}));
     else if (command.type === "close") result = await close();
     else throw new Error(`Commande navigateur inconnue : ${command.type}`);
     respond({ id: command.id, ok: true, result });

@@ -54,6 +54,31 @@ describe("matching du provider", () => {
     expect(itemMatchesSearch({ ...item, size: "L" }, vintedSearch)).toBe(false);
   });
 
+  it("ne rejette pas une carte Vinted qui omet un filtre déjà appliqué par l’URL", () => {
+    const vintedSearch = {
+      ...search,
+      query: "",
+      includeTerms: [],
+      filters: {
+        ...search.filters,
+        brands: ["53"],
+        sizes: ["5"],
+        conditions: ["very_good"],
+        providerSpecific: {
+          brandLabels: { "53": "Nike" },
+          sizeLabels: { "5": "M / 38 / 10" }
+        }
+      }
+    };
+    expect(itemMatchesSearch({
+      ...item,
+      brand: undefined,
+      // Anciennes cartes électroniques plaçaient l’état dans le champ taille.
+      size: "Très bon état",
+      condition: undefined
+    }, vintedSearch)).toBe(true);
+  });
+
   it("assimile tshirt et T-shirt", () => {
     expect(itemMatchesSearch({ ...item, title: "T-shirt neuf" }, { ...search, query: "tshirt", includeTerms: [] })).toBe(true);
   });

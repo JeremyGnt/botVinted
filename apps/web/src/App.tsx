@@ -9,13 +9,14 @@ import type {
   CreateSearchInput, FeedItem, FeedPage, PublicConfig, SavedSearch, SearchFilters, UserSettings,
   VintedBrandOption, VintedCategoryOption, VintedFilterCatalog, WorkerStatus
 } from "@pga/contracts";
+import { buildVintedSearchUrl } from "@pga/contracts";
 import { apiFetch, getPublicConfig, jsonBody } from "./api";
 import { BrandMark } from "./auth";
 import { useAuthStore } from "./auth-store";
 import { disablePush, enablePush, getPushSubscription, isStandalone } from "./pwa";
 import { type AppTab, useUiStore } from "./stores";
 
-type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "bell-off" | "shield" | "arrow" | "refresh" | "check" | "trash" | "edit" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
+type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "bell-off" | "shield" | "arrow" | "refresh" | "check" | "trash" | "edit" | "copy" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
 
 function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -27,6 +28,7 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     refresh: <><path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 9m16 6-2 2.5A7 7 0 0 1 5.5 15"/></>,
     check: <path d="m5 12 4 4L19 6"/>, trash: <><path d="M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 14h10l1-14"/></>,
     edit: <><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></>, close: <path d="m6 6 12 12M18 6 6 18"/>,
+    copy: <><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>,
     external: <><path d="M14 3h7v7M10 14 21 3"/><path d="M21 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h6"/></>,
     offline: <><path d="m1 1 22 22"/><path d="M16.7 11.3A5 5 0 0 0 8 14.7M5 17a4 4 0 0 0 1 7h11M18.7 18.7A4 4 0 0 0 18 11a7 7 0 0 0-11.8-4.2"/></>,
     chevron: <path d="m9 18 6-6-6-6"/>, eye: <><path d="M2.5 12s3.6-6 9.5-6 9.5 6 9.5 6-3.6 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></>,
@@ -291,12 +293,44 @@ function ErrorState({ message, retry }: { message: string; retry: () => void }) 
   return <div className="error-state"><Icon name="offline" size={30}/><div><strong>Connexion interrompue</strong><p>{message} Le contenu déjà chargé reste disponible.</p></div><button onClick={retry}>Réessayer</button></div>;
 }
 
+async function copyText(value: string): Promise<void> {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // Safari and some installed-PWA contexts expose the API but deny it;
+      // keep the selection-based fallback for those cases.
+    }
+  }
+  const field = document.createElement("textarea");
+  field.value = value;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  document.body.append(field);
+  field.select();
+  const copied = document.execCommand("copy");
+  field.remove();
+  if (!copied) throw new Error("Copie indisponible");
+}
+
 function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => void }) {
   const queryClient = useQueryClient();
   const showToast = useUiStore((state) => state.showToast);
+  const [linkCopied, setLinkCopied] = useState(false);
   const update = useMutation({ mutationFn: (input: Partial<SavedSearch>) => apiFetch<SavedSearch>(`/api/searches/${search.id}`, { method: "PATCH", ...jsonBody(input) }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
-  const run = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}/run`, { method: "POST" }), onSuccess: () => { showToast("Recherche actualisée"); void queryClient.invalidateQueries({ queryKey: ["feed"] }); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
   const archive = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}`, { method: "DELETE" }), onSuccess: () => { showToast("Recherche archivée"); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
+  const copyLink = async () => {
+    try {
+      await copyText(buildVintedSearchUrl(search));
+      setLinkCopied(true);
+      showToast("Lien Vinted copié");
+      window.setTimeout(() => setLinkCopied(false), 2_000);
+    } catch {
+      showToast("Impossible de copier le lien");
+    }
+  };
   const metadata = search.filters.providerSpecific;
   const categoryLabel = typeof metadata.categoryLabel === "string" ? metadata.categoryLabel : undefined;
   const labelValues = (key: string, fallback: string[]) => {
@@ -309,7 +343,7 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
   return <article className={`search-card ${search.enabled ? "active" : "inactive"}`} style={{ "--search-color": search.color } as React.CSSProperties}>
     <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><label className="switch"><input type="checkbox" checked={search.enabled} disabled={update.isPending} onChange={(event) => update.mutate({ enabled: event.target.checked })}/><span/></label></div>
       <p>{summary || "Filtres Vinted"}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
-      <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => run.mutate()} disabled={run.isPending}><Icon name="refresh" size={17}/>{run.isPending ? "Scan…" : "Scanner"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
+      <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => void copyLink()}><Icon name={linkCopied ? "check" : "copy"} size={17}/>{linkCopied ? "Copié !" : "Copier le lien"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
     </div>
   </article>;
 }
