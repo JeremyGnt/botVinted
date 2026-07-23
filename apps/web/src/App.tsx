@@ -1134,7 +1134,7 @@ function BackToTop() {
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={22}/></button>}<BottomNav/><SearchModal/></div>;
+  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {

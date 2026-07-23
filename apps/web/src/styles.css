@@ -3014,7 +3014,8 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 }
 .detail-information h2,
 .detail-description h2 {
-  color: var(--text);
+  color: #ff9500;
+  text-shadow: 0 .15rem .65rem rgba(255, 149, 0, .32);
 }
 .detail-facts-grid {
   display: grid;
@@ -3029,10 +3030,10 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   place-items: center;
   padding: .8rem;
   background: transparent;
-  color: var(--text);
-  font-size: .9rem;
-  font-weight: 650;
-  line-height: 1.3;
+  color: var(--secondary);
+  font-size: .95rem;
+  font-weight: 400;
+  line-height: 1.58;
   text-align: center;
   overflow-wrap: anywhere;
 }
@@ -3106,13 +3107,18 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   right: max(1rem, calc((100vw - var(--content-width)) / 2 + 1rem));
   bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + .75rem);
   left: auto;
-  width: 3.2rem;
-  height: 3.2rem;
+  width: 3rem;
+  height: 3rem;
   transform: none;
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 .55rem 1.35rem rgba(0, 0, 0, .17);
+  border: 1px solid var(--separator);
+  background: var(--surface-raised);
+  color: var(--secondary);
+  box-shadow: 0 .35rem 1rem rgba(0, 0, 0, .1);
   animation: back-to-top-float-in 180ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.tab-feed .back-to-top:hover {
+  background: var(--surface-muted);
+  color: var(--text);
 }
 @keyframes back-to-top-float-in {
   from { opacity: 0; transform: translateY(.5rem) scale(.9); }
@@ -3132,18 +3138,4 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   .tab-feed .back-to-top {
     animation: none;
   }
-}
-
-/* Search creation stays available without competing with the page content. */
-.tab-searches .floating-add {
-  width: 3rem;
-  height: 3rem;
-  border: 1px solid var(--separator);
-  background: var(--surface-raised);
-  color: var(--secondary);
-  box-shadow: 0 .35rem 1rem rgba(0, 0, 0, .1);
-}
-.tab-searches .floating-add:hover {
-  background: var(--surface-muted);
-  color: var(--text);
 }
