@@ -108,4 +108,37 @@ describe("filtrage défensif du feed", () => {
     const feed = await repository.getFeed("owner", { range: "all", limit: 20 });
     expect(feed.items.map(({ externalId }) => externalId)).toEqual(["nouvelle"]);
   });
+
+  it("ne réinsère pas une annonce déjà oubliée par la rétention", async () => {
+    const repository = new MemoryRepository();
+    const search = await repository.createSearch("owner", {
+      name: "Vestes",
+      query: "",
+      includeTerms: [],
+      includeMode: "all",
+      excludeTerms: [],
+      market: "FR",
+      enabled: true,
+      color: "#54D6B7",
+      filters: { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} }
+    });
+    const item: CatalogItem = {
+      provider: "test",
+      externalId: "déjà-vue",
+      market: "FR",
+      title: "Veste",
+      description: "",
+      price: 20,
+      currency: "EUR",
+      url: "https://www.vinted.fr/items/123-veste",
+      images: [],
+      publishedAt: new Date().toISOString(),
+      mediaCacheAllowed: false
+    };
+
+    expect(await repository.persistProviderItems(search, [item], false)).toHaveLength(1);
+    await repository.cleanup(-1);
+    expect((await repository.getFeed("owner", { range: "all", limit: 20 })).items).toEqual([]);
+    expect(await repository.persistProviderItems(search, [item], false)).toEqual([]);
+  });
 });

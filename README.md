@@ -178,7 +178,7 @@ Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP,
 - Les fonctions de claim ne sont exécutables que par `service_role`.
 - Les abonnements push expirés sont supprimés après une réponse 404/410.
 - Les logs sont structurés et n’incluent ni JWT, ni clés push, ni description complète d’annonce.
-- Le feed conserve 90 jours côté serveur. Les 500 annonces les plus récentes peuvent rester consultables hors ligne.
+- Le feed conserve 7 jours côté serveur. Les 500 annonces les plus récentes peuvent rester consultables hors ligne.
 - Les médias Vinted ne sont jamais copiés dans un stockage durable par le provider.
 - Le verrouillage efface la session, IndexedDB et les caches privés de la PWA.
 

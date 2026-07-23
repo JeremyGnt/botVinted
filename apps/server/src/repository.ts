@@ -91,7 +91,7 @@ export const defaultSettings = (ownerId: string): UserSettings => ({
   ownerId,
   pushDestination: "guardian",
   burstDetailLimit: 3,
-  feedRetentionDays: 90,
+  feedRetentionDays: 7,
   offlineItemLimit: 500,
   locale: "fr-FR",
   timezone: "Europe/Paris"

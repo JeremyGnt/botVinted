@@ -41,7 +41,8 @@ export class PollingWorker {
       const today = new Date().toISOString().slice(0, 10);
       if (today !== this.lastCleanupDate) {
         this.lastCleanupDate = today;
-        await this.repository.cleanup(90);
+        const settings = await this.repository.getSettings(this.config.ownerId);
+        await this.repository.cleanup(settings.feedRetentionDays);
       }
     } catch (error) {
       logger.error("worker_tick_failed", { message: error instanceof Error ? error.message : "unknown" });

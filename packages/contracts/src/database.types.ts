@@ -83,6 +83,27 @@ export type Database = {
         }
         Relationships: []
       }
+      item_tombstones: {
+        Row: {
+          external_id: string
+          forgotten_at: string
+          market: string
+          provider: string
+        }
+        Insert: {
+          external_id: string
+          forgotten_at?: string
+          market: string
+          provider: string
+        }
+        Update: {
+          external_id?: string
+          forgotten_at?: string
+          market?: string
+          provider?: string
+        }
+        Relationships: []
+      }
       notification_outbox: {
         Row: {
           attempts: number

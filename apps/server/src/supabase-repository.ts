@@ -132,7 +132,14 @@ export class SupabaseRepository implements Repository {
 
   async persistProviderItems(search: SavedSearch, items: CatalogItem[], baseline: boolean): Promise<PersistedItemResult[]> {
     const results: PersistedItemResult[] = [];
+    const externalIds = [...new Set(items.map((item) => item.externalId))];
+    const tombstones = externalIds.length
+      ? assertResult(await this.client.from("item_tombstones").select("provider, market, external_id").in("external_id", externalIds), "findItemTombstones")
+      : [];
+    const tombstoneKeys = new Set((tombstones as Array<{ provider: string; market: string; external_id: string }>)
+      .map((row) => `${row.provider}\u0000${row.market}\u0000${row.external_id}`));
     for (const item of items) {
+      if (tombstoneKeys.has(`${item.provider}\u0000${item.market}\u0000${item.externalId}`)) continue;
       const { data: stored, error: storedError } = await this.client.from("items").select("images, metadata, seller_name")
         .eq("provider", item.provider).eq("market", item.market).eq("external_id", item.externalId).maybeSingle();
       if (storedError) throw new Error(`findStoredItem: ${storedError.message}`);
@@ -363,11 +370,29 @@ export class SupabaseRepository implements Repository {
   }
 
   async cleanup(retentionDays: number): Promise<void> {
-    const [items, sessions] = await Promise.all([
-      this.client.from("items").delete().lt("first_seen_at", new Date(Date.now() - retentionDays * 86_400_000).toISOString()),
+    const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+    while (true) {
+      const expired = assertResult(await this.client.from("items")
+        .select("id, provider, market, external_id")
+        .lt("first_seen_at", cutoff)
+        .limit(500), "findExpiredItems") as Array<{ id: string; provider: string; market: string; external_id: string }>;
+      if (!expired.length) break;
+      const tombstones = await this.client.from("item_tombstones").upsert(expired.map((item) => ({
+        provider: item.provider,
+        market: item.market,
+        external_id: item.external_id
+      })), { onConflict: "provider,market,external_id" });
+      if (tombstones.error) throw new Error(`cleanupTombstones: ${tombstones.error.message}`);
+      const items = await this.client.from("items").delete().in("id", expired.map((item) => item.id));
+      if (items.error) throw new Error(`cleanup: ${items.error.message}`);
+    }
+    const [pollRuns, outbox, sessions] = await Promise.all([
+      this.client.from("poll_runs").delete().lt("completed_at", cutoff),
+      this.client.from("notification_outbox").delete().in("status", ["sent", "failed"]).lt("created_at", cutoff),
       this.client.from("owner_sessions").delete().or(`expires_at.lte.${new Date().toISOString()},revoked_at.not.is.null`)
     ]);
-    if (items.error) throw new Error(`cleanup: ${items.error.message}`);
+    if (pollRuns.error) throw new Error(`cleanupPollRuns: ${pollRuns.error.message}`);
+    if (outbox.error) throw new Error(`cleanupOutbox: ${outbox.error.message}`);
     if (sessions.error) throw new Error(`cleanupSessions: ${sessions.error.message}`);
   }
 }

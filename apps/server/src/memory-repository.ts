@@ -28,6 +28,7 @@ interface OutboxJob extends NotificationJob {
   dedupeKey: string;
   status: "pending" | "sending" | "sent" | "failed";
   nextAttemptAt: string;
+  createdAt: string;
   error?: string;
 }
 
@@ -35,6 +36,7 @@ export class MemoryRepository implements Repository {
   readonly kind = "memory" as const;
   private searches = new Map<string, SavedSearch>();
   private items = new Map<string, CatalogItem & { id: string; firstSeenAt: string }>();
+  private itemTombstones = new Set<string>();
   private matches: Match[] = [];
   private settings = new Map<string, UserSettings>();
   private subscriptions = new Map<string, PushSubscriptionRecord>();
@@ -118,6 +120,8 @@ export class MemoryRepository implements Repository {
     const results: PersistedItemResult[] = [];
     const now = new Date().toISOString();
     for (const providerItem of providerItems) {
+      const tombstoneKey = `${providerItem.provider}\u0000${providerItem.market}\u0000${providerItem.externalId}`;
+      if (this.itemTombstones.has(tombstoneKey)) continue;
       let item = [...this.items.values()].find((candidate) => candidate.provider === providerItem.provider && candidate.market === providerItem.market && candidate.externalId === providerItem.externalId);
       if (!item) {
         item = { ...providerItem, id: randomUUID(), firstSeenAt: now };
@@ -258,7 +262,8 @@ export class MemoryRepository implements Repository {
   async enqueueNotification(ownerId: string, dedupeKey: string, payload: NotificationPayload): Promise<void> {
     if ([...this.outbox.values()].some((job) => job.dedupeKey === dedupeKey)) return;
     const id = randomUUID();
-    this.outbox.set(id, { id, ownerId, dedupeKey, payload, attempts: 0, status: "pending", nextAttemptAt: new Date().toISOString() });
+    const now = new Date().toISOString();
+    this.outbox.set(id, { id, ownerId, dedupeKey, payload, attempts: 0, status: "pending", nextAttemptAt: now, createdAt: now });
   }
 
   async claimNotifications(limit: number): Promise<NotificationJob[]> {
@@ -293,9 +298,15 @@ export class MemoryRepository implements Repository {
 
   async cleanup(retentionDays: number): Promise<void> {
     const cutoff = Date.now() - retentionDays * 86_400_000;
-    const expired = [...this.items.values()].filter((item) => new Date(item.firstSeenAt).getTime() < cutoff).map((item) => item.id);
+    const expiredItems = [...this.items.values()].filter((item) => new Date(item.firstSeenAt).getTime() < cutoff);
+    for (const item of expiredItems) this.itemTombstones.add(`${item.provider}\u0000${item.market}\u0000${item.externalId}`);
+    const expired = expiredItems.map((item) => item.id);
     expired.forEach((id) => this.items.delete(id));
     this.matches = this.matches.filter((match) => !expired.includes(match.itemId));
+    this.pollRecords = this.pollRecords.filter((record) => new Date(record.completedAt).getTime() >= cutoff);
+    for (const [id, job] of this.outbox) {
+      if ((job.status === "sent" || job.status === "failed") && new Date(job.createdAt).getTime() < cutoff) this.outbox.delete(id);
+    }
     for (const [tokenHash, session] of this.ownerSessions) {
       if (session.revoked || session.expiresAt <= new Date().toISOString()) this.ownerSessions.delete(tokenHash);
     }

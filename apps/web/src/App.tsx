@@ -16,7 +16,7 @@ import { useAuthStore } from "./auth-store";
 import { disablePush, enablePush, getPushSubscription, isStandalone } from "./pwa";
 import { type AppTab, useUiStore } from "./stores";
 
-type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "bell-off" | "shield" | "arrow" | "refresh" | "check" | "trash" | "edit" | "copy" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
+type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "bell-off" | "shield" | "arrow" | "arrow-up-right" | "refresh" | "check" | "trash" | "edit" | "copy" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
 
 function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -25,6 +25,7 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.08 14H3v-4h.09A1.7 1.7 0 0 0 4.64 9 1.7 1.7 0 0 0 4.3 7.1l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.09A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></>,
     plus: <path d="M12 4v16M4 12h16"/>, bell: <><path d="M18 9a6 6 0 0 0-12 0c0 6.4-2.5 7-2.5 8.5h17C20.5 16 18 15.4 18 9"/><path d="M9.5 20h5"/></>, "bell-off": <><path d="M18 9a6 6 0 0 0-8.4-5.5M6.1 6.2A6.1 6.1 0 0 0 6 9c0 6.4-2.5 7-2.5 8.5h13"/><path d="M9.5 20h5M3 3l18 18"/></>,
     shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>, arrow: <><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></>,
+    "arrow-up-right": <><path d="M7 17 17 7"/><path d="M8 7h9v9"/></>,
     refresh: <><path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 9m16 6-2 2.5A7 7 0 0 1 5.5 15"/></>,
     check: <path d="m5 12 4 4L19 6"/>, trash: <><path d="M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 14h10l1-14"/></>,
     edit: <><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></>, close: <path d="m6 6 12 12M18 6 6 18"/>,
@@ -351,15 +352,30 @@ function FeedCard({ item, navigate, now }: { item: FeedItem; navigate: (path: st
     if (!item.isRead) markRead.mutate(true);
     navigate(`/items/${item.id}`);
   };
+  const detailChips = [
+    item.brand || item.title,
+    item.size,
+    item.condition && conditionLabel(item.condition)
+  ].filter((detail): detail is string => Boolean(detail));
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
     <div className="feed-card-open" role="button" tabIndex={0} onClick={openItem} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openItem(); } }} aria-label={`Ouvrir l’annonce ${item.title}`}>
-      <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.firstSeenAt, now)}</span></div></div>
-      <div className="card-content">
-        <div className="card-title"><span>{item.title}</span><Icon name="chevron" size={20}/></div>
-        <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition && conditionLabel(item.condition)].filter(Boolean).join(" · ")}</span></div>
+      <div className="card-visual">
+        <ImageCarousel item={item}/>
+        <div className="card-meta">
+          <div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div>
+        </div>
+        <div className="card-content">
+          <span className="card-age">{relativeDate(item.firstSeenAt, now)}</span>
+          <strong className="card-price">{formatPrice(item.price, item.currency)}</strong>
+          <div className="item-details" aria-label="Détails de l’annonce">
+            {detailChips.map((detail, index) => <span key={`${detail}-${index}`}>{detail}</span>)}
+          </div>
+        </div>
       </div>
     </div>
-    <div className="card-actions"><a className="compact-primary" href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => { if (!item.isRead) markRead.mutate(true); }}>Voir l’article sur Vinted <Icon name="external" size={17}/></a></div>
+    <a className="card-vinted-link" href={item.url} target="_blank" rel="noopener noreferrer" aria-label={`Voir ${item.title} sur Vinted`} title="Voir sur Vinted" onClick={() => { if (!item.isRead) markRead.mutate(true); }}>
+      <Icon name="arrow-up-right" size={23}/>
+    </a>
   </article>;
 }
 
