@@ -989,25 +989,16 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
     </section>
     <section className="detail-content">
       <header className="detail-summary">
-        <div className="detail-context">
-          <div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div>
-        </div>
         <h1>{data.title}</h1>
       </header>
       <section className="detail-information" aria-labelledby="detail-information-title">
         <h2 id="detail-information-title">Informations</h2>
-        <dl className="detail-facts">
-          <div><dt>Marque</dt><dd>{data.brand ?? "—"}</dd></div>
-          <div><dt>Taille</dt><dd>{data.size ?? "—"}</dd></div>
-          <div><dt>État</dt><dd>{conditionLabel(data.condition)}</dd></div>
-        </dl>
-      </section>
-      <section className="detail-seller" aria-labelledby="detail-seller-title">
-        <div>
-          <h2 id="detail-seller-title">Vendeur</h2>
-          <strong>{sellerData.sellerName ?? (seller.isFetching ? "Chargement…" : "—")}</strong>
+        <div className="detail-facts-grid" aria-label="Informations de l’annonce">
+          <span aria-label={`Marque : ${data.brand ?? "non renseignée"}`}>{data.brand ?? "—"}</span>
+          <span aria-label={`Taille : ${data.size ?? "non renseignée"}`}>{data.size ?? "—"}</span>
+          <span aria-label={`État : ${conditionLabel(data.condition)}`}>{conditionLabel(data.condition)}</span>
+          <span aria-label={`Note : ${ratingLabel}`}>{ratingLabel}</span>
         </div>
-        <span className="seller-rating">{ratingLabel}</span>
       </section>
       <section className="detail-description" aria-labelledby="detail-description-title">
         <h2 id="detail-description-title">Description</h2>
@@ -1143,7 +1134,7 @@ function BackToTop() {
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={22}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {
