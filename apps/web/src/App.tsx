@@ -916,7 +916,7 @@ function BottomNav() {
   const [sliderPosition, setSliderPosition] = useState(activeIndex * 100);
   const position = useRef(activeIndex * 100);
   const spring = useRef<(() => void) | null>(null);
-  const gesture = useRef({ pointerId: -1, startX: 0, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
+  const gesture = useRef({ pointerId: -1, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
   const suppressClick = useRef(false);
   const locallySelected = useRef<number | null>(null);
 
@@ -946,34 +946,36 @@ function BottomNav() {
   }, [activeIndex]);
   useEffect(() => () => spring.current?.(), []);
 
+  const positionSliderUnderPointer = (nav: HTMLElement, clientX: number) => {
+    const slider = nav.querySelector<HTMLElement>(".bottom-nav-slider");
+    if (!slider) return null;
+    const navBounds = nav.getBoundingClientRect();
+    const sliderWidth = Math.max(1, slider.getBoundingClientRect().width);
+    const sliderOffset = Number.parseFloat(window.getComputedStyle(slider).left) || 0;
+    // The slider is translated by percentages of its own width: map its centre directly to the finger.
+    const raw = (clientX - navBounds.left - sliderOffset - sliderWidth / 2) / sliderWidth * 100;
+    const bounded = raw < 0 ? rubberband(raw, 100) : raw > 200 ? 200 + rubberband(raw - 200, 100) : raw;
+    updateSlider(bounded);
+    return sliderWidth;
+  };
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     spring.current?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     const now = performance.now();
-    gesture.current = { pointerId: event.pointerId, startX: event.clientX, lastX: event.clientX, lastTime: now, velocity: 0, dragging: false };
+    gesture.current = { pointerId: event.pointerId, lastX: event.clientX, lastTime: now, velocity: 0, dragging: true };
+    positionSliderUnderPointer(event.currentTarget, event.clientX);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const current = gesture.current;
     if (current.pointerId !== event.pointerId) return;
-    const delta = event.clientX - current.startX;
-    if (!current.dragging && Math.abs(delta) < 8) return;
-    const nav = event.currentTarget.closest<HTMLElement>(".bottom-nav");
-    const slider = nav?.querySelector<HTMLElement>(".bottom-nav-slider");
-    if (!nav || !slider) return;
-    current.dragging = true;
-    const navBounds = nav.getBoundingClientRect();
-    const sliderWidth = Math.max(1, slider.getBoundingClientRect().width);
-    const sliderOffset = Number.parseFloat(window.getComputedStyle(slider).left) || 0;
-    // The slider is translated by percentages of its own width: map its centre directly to the finger.
-    const raw = (event.clientX - navBounds.left - sliderOffset - sliderWidth / 2) / sliderWidth * 100;
-    const bounded = raw < 0 ? rubberband(raw, 100) : raw > 200 ? 200 + rubberband(raw - 200, 100) : raw;
+    const sliderWidth = positionSliderUnderPointer(event.currentTarget, event.clientX);
+    if (sliderWidth === null) return;
     const now = performance.now();
     const elapsed = Math.max(1, now - current.lastTime);
     current.velocity = (event.clientX - current.lastX) / elapsed * 1000 / sliderWidth * 100;
     current.lastX = event.clientX;
     current.lastTime = now;
-    updateSlider(bounded);
   };
   const finishGesture = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
     const current = gesture.current;
@@ -986,15 +988,15 @@ function BottomNav() {
     selectIndex(Math.round(Math.max(0, Math.min(200, endpoint)) / 100), current.velocity);
   };
 
-  return <nav className="bottom-nav" aria-label="Navigation principale" style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}>
+  return <nav className="bottom-nav" aria-label="Navigation principale" style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}
+    onPointerDown={onPointerDown}
+    onPointerMove={onPointerMove}
+    onPointerUp={finishGesture}
+    onPointerCancel={(event) => finishGesture(event, true)}>
     <span className="bottom-nav-slider" aria-hidden/>
     {tabs.map((item, index) => {
       const isActive = tab === item.id;
       return <button key={item.id} className={isActive ? "active" : ""} aria-current={isActive ? "page" : undefined}
-        onPointerDown={isActive ? onPointerDown : undefined}
-        onPointerMove={isActive ? onPointerMove : undefined}
-        onPointerUp={isActive ? finishGesture : undefined}
-        onPointerCancel={isActive ? (event) => finishGesture(event, true) : undefined}
         onClick={(event) => { if (suppressClick.current) { event.preventDefault(); return; } selectIndex(index); }}><Icon name={item.icon}/><span>{item.label}</span></button>;
     })}
   </nav>;
