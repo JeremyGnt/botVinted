@@ -11,6 +11,23 @@ function BrandMark({ compact = false }: { compact?: boolean }) {
   );
 }
 
+function SplashBrand() {
+  return (
+    <div className="splash-brand">
+      <img src="/icons/vintbot-solid-192.png" alt="" width="192" height="192" />
+      <strong>VintBot</strong>
+    </div>
+  );
+}
+
+function LaunchSnapshot() {
+  return (
+    <div className="launch-snapshot" aria-hidden>
+      <SplashBrand />
+    </div>
+  );
+}
+
 function Login() {
   const { loading, error, unlock } = useAuthStore();
   const [code, setCode] = useState("");
@@ -67,6 +84,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const { initialized, authenticated, initialize } = useAuthStore();
   const [minimumSplashElapsed, setMinimumSplashElapsed] = useState(false);
   useEffect(() => {
+    const showSnapshot = () => document.documentElement.classList.add("app-is-backgrounding");
+    const hideSnapshot = () => document.documentElement.classList.remove("app-is-backgrounding");
+    const syncSnapshot = () => document.visibilityState === "hidden" ? showSnapshot() : hideSnapshot();
+    document.addEventListener("visibilitychange", syncSnapshot);
+    window.addEventListener("pagehide", showSnapshot);
+    window.addEventListener("pageshow", hideSnapshot);
+    return () => {
+      document.removeEventListener("visibilitychange", syncSnapshot);
+      window.removeEventListener("pagehide", showSnapshot);
+      window.removeEventListener("pageshow", hideSnapshot);
+      hideSnapshot();
+    };
+  }, []);
+  useEffect(() => {
     let active = true;
     const splashTimer = window.setTimeout(() => setMinimumSplashElapsed(true), 550);
     void getPublicConfig()
@@ -76,17 +107,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
       });
     return () => { active = false; window.clearTimeout(splashTimer); };
   }, [initialize]);
-  if (!initialized || !minimumSplashElapsed) return (
-    <main className="splash-loader" aria-label="Chargement de VintBot">
-      <div className="splash-brand">
-        <img src="/icons/vintbot-solid-192.png" alt="" width="192" height="192" />
-        <strong>VintBot</strong>
-      </div>
-      <span className="loader" aria-hidden />
-    </main>
+  let content: ReactNode;
+  if (!initialized || !minimumSplashElapsed) content = (
+      <main className="splash-loader" aria-label="Chargement de VintBot">
+        <SplashBrand />
+        <span className="loader" aria-hidden />
+      </main>
   );
-  if (!authenticated) return <Login />;
-  return children;
+  else if (!authenticated) content = <Login />;
+  else content = children;
+  return <><LaunchSnapshot />{content}</>;
 }
 
 export { BrandMark };

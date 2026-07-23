@@ -65,6 +65,12 @@ export interface Repository {
   markPollFailure(search: SavedSearch, record: PollRecord): Promise<void>;
   getFeed(ownerId: string, options: { range: string; searchId?: string; cursor?: string; limit: number }): Promise<FeedPage>;
   getFeedItem(ownerId: string, itemId: string): Promise<FeedPage["items"][number] | null>;
+  updateItemSellerDetails(ownerId: string, itemId: string, details: {
+    sellerName?: string;
+    sellerRating?: number;
+    sellerReviewCount?: number;
+    fetchedAt: string;
+  }): Promise<FeedPage["items"][number] | null>;
   markItemRead(ownerId: string, itemId: string, read: boolean): Promise<boolean>;
   getSettings(ownerId: string): Promise<UserSettings>;
   updateSettings(ownerId: string, input: Partial<UserSettings>): Promise<UserSettings>;

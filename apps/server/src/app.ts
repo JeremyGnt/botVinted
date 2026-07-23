@@ -211,6 +211,44 @@ export function createApp(dependencies: AppDependencies = {}) {
       if (!item) throw new HttpError(404, "ITEM_NOT_FOUND", "Annonce introuvable");
       return item;
     })
+    .get("/api/items/:id/seller", async ({ request, params }) => {
+      const owner = await ownerId(request);
+      const item = await repository.getFeedItem(owner, params.id);
+      if (!item) throw new HttpError(404, "ITEM_NOT_FOUND", "Annonce introuvable");
+      const fetchedAt = typeof item.metadata?.sellerDetailsFetchedAt === "string"
+        ? new Date(item.metadata.sellerDetailsFetchedAt).getTime()
+        : 0;
+      if (!provider.getItemSellerDetails || fetchedAt > Date.now() - 6 * 60 * 60_000) {
+        return {
+          sellerName: item.sellerName,
+          sellerRating: item.sellerRating,
+          sellerReviewCount: item.sellerReviewCount
+        };
+      }
+      rateLimit(request, "item-seller", 30, 60_000);
+      try {
+        const details = await provider.getItemSellerDetails(item.url);
+        const updated = await repository.updateItemSellerDetails(owner, params.id, {
+          ...details,
+          fetchedAt: new Date().toISOString()
+        });
+        return {
+          sellerName: updated?.sellerName,
+          sellerRating: updated?.sellerRating,
+          sellerReviewCount: updated?.sellerReviewCount
+        };
+      } catch (error) {
+        logger.warn("item_seller_fetch_failed", {
+          itemId: params.id,
+          message: error instanceof Error ? error.message : String(error)
+        });
+        return {
+          sellerName: item.sellerName,
+          sellerRating: item.sellerRating,
+          sellerReviewCount: item.sellerReviewCount
+        };
+      }
+    })
     .post("/api/items/:id/read", async ({ request, body, params }) => {
       const read = parse(z.object({ read: z.boolean() }), body).read;
       if (!await repository.markItemRead(await ownerId(request), params.id, read)) throw new HttpError(404, "ITEM_NOT_FOUND", "Annonce introuvable");

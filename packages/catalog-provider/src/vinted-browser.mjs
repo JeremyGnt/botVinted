@@ -355,6 +355,61 @@ async function collect(payload) {
   return withBrowserRecovery(() => collectOnce(payload));
 }
 
+async function itemSellerOnce(payload) {
+  const url = new URL(payload.url);
+  if (url.origin !== VINTED_ORIGIN || !/^\/items\/\d+(?:-[^/]*)?$/.test(url.pathname)) {
+    throw new Error("Navigation refusée hors d’une annonce Vinted autorisée");
+  }
+  const navigationTimeoutMs = Math.max(5_000, Number(payload.navigationTimeoutMs) || 25_000);
+  await prepareNavigation();
+  const page = await (await context()).newPage();
+  try {
+    await page.route("**/*", async (route) => {
+      const type = route.request().resourceType();
+      if (type === "font" || type === "image" || type === "media") await route.abort();
+      else await route.continue();
+    });
+    const response = await page.goto(url.toString(), {
+      waitUntil: "domcontentloaded",
+      timeout: navigationTimeoutMs
+    });
+    if (!response || response.status() >= 400) {
+      throw new Error(`Vinted a répondu avec le statut HTTP ${response?.status() ?? "inconnu"}`);
+    }
+    await page.getByTestId("profile-username").waitFor({
+      state: "attached",
+      timeout: Math.min(12_000, navigationTimeoutMs)
+    }).catch(() => undefined);
+    const challengeText = `${await page.title()} ${await page.locator("body").innerText({ timeout: 2_000 }).catch(() => "")}`;
+    if (/captcha|vérifions que vous êtes humain|verify you are human|access denied/i.test(challengeText)) {
+      throw new Error("Vinted demande une vérification humaine ; aucun contournement CAPTCHA n’est exécuté");
+    }
+    const details = await page.getByTestId("profile-username").evaluate((usernameNode) => {
+      const sellerName = usernameNode.textContent?.trim() || undefined;
+      const profileLink = usernameNode.closest("a");
+      const rating = profileLink?.querySelector('[class*="Rating__rating"]');
+      const ariaLabel = rating?.getAttribute("aria-label") ?? "";
+      const ratingMatch = ariaLabel.match(/(\d+(?:[.,]\d+)?)\s*(?:sur|out of)\s*5/i);
+      const parsedRating = ratingMatch?.[1] ? Number.parseFloat(ratingMatch[1].replace(",", ".")) : undefined;
+      const reviewLabel = rating?.querySelector('[class*="Rating__label"]')?.textContent ?? "";
+      const parsedReviewCount = Number.parseInt(reviewLabel.replace(/[^\d]/g, ""), 10);
+      return {
+        sellerName,
+        sellerRating: Number.isFinite(parsedRating) && parsedRating >= 0 && parsedRating <= 5 ? parsedRating : undefined,
+        sellerReviewCount: Number.isFinite(parsedReviewCount) && parsedReviewCount >= 0 ? parsedReviewCount : undefined
+      };
+    }).catch(() => null);
+    if (!details?.sellerName) throw new Error("Le profil vendeur est introuvable sur l’annonce Vinted");
+    return details;
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
+async function itemSeller(payload) {
+  return withBrowserRecovery(() => itemSellerOnce(payload));
+}
+
 async function close() {
   closing = true;
   await resetBrowserSession();
@@ -372,6 +427,7 @@ lines.on("line", async (line) => {
     let result;
     if (command.type === "health") result = await health();
     else if (command.type === "collect") result = await collect(command.payload ?? {});
+    else if (command.type === "item-seller") result = await itemSeller(command.payload ?? {});
     else if (command.type === "filters") result = await withBrowserRecovery(() => filters(command.payload ?? {}));
     else if (command.type === "brands") result = await withBrowserRecovery(() => brands(command.payload ?? {}));
     else if (command.type === "close") result = await close();

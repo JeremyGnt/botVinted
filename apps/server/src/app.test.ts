@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogProvider } from "@pga/catalog-provider";
-import type { SavedSearch } from "@pga/contracts";
+import type { CatalogItem, SavedSearch } from "@pga/contracts";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { MemoryRepository } from "./memory-repository";
@@ -13,6 +13,15 @@ class TestCatalogProvider implements CatalogProvider {
   async searchBrands() { return []; }
   async baseline(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
   async search(_search: SavedSearch) { return { items: [], fetchedAt: new Date().toISOString() }; }
+}
+
+class SellerCatalogProvider extends TestCatalogProvider {
+  sellerRequests = 0;
+
+  async getItemSellerDetails() {
+    this.sellerRequests += 1;
+    return { sellerName: "vendeuse_test", sellerRating: 4.9, sellerReviewCount: 128 };
+  }
 }
 
 function testApp() {
@@ -99,5 +108,39 @@ describe("API PGA", () => {
       headers: { cookie: cookie!.split(";")[0]! }
     }));
     expect(replay.status).toBe(401);
+  });
+
+  it("récupère puis met en cache la note du vendeur à l’ouverture d’une annonce", async () => {
+    const config = {
+      ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
+      ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
+      ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+    };
+    const repository = new MemoryRepository();
+    const provider = new SellerCatalogProvider();
+    const { app } = createApp({ config, repository, provider, startWorker: false });
+    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
+      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
+      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
+    }));
+    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const search = await repository.createSearch(config.ownerId, {
+      name: "Vestes", query: "", includeTerms: [], includeMode: "all", excludeTerms: [],
+      market: "FR", enabled: true, color: "#54D6B7",
+      filters: { category: "79", brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} }
+    });
+    const item: CatalogItem = {
+      provider: "test", externalId: "seller-rating", market: "FR", title: "Veste",
+      description: "", price: 40, currency: "EUR", url: "https://www.vinted.fr/items/123456-veste",
+      images: [], publishedAt: new Date().toISOString(), mediaCacheAllowed: false
+    };
+    await repository.persistProviderItems(search, [item], false);
+    const itemId = (await repository.getFeed(config.ownerId, { range: "all", limit: 20 })).items[0]!.id;
+
+    const first = await app.handle(new Request(`http://localhost/api/items/${itemId}/seller`, { headers: { cookie } }));
+    expect(await first.json()).toEqual({ sellerName: "vendeuse_test", sellerRating: 4.9, sellerReviewCount: 128 });
+    const second = await app.handle(new Request(`http://localhost/api/items/${itemId}/seller`, { headers: { cookie } }));
+    expect(await second.json()).toEqual({ sellerName: "vendeuse_test", sellerRating: 4.9, sellerReviewCount: 128 });
+    expect(provider.sellerRequests).toBe(1);
   });
 });

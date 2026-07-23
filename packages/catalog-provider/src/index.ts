@@ -22,6 +22,11 @@ export interface CatalogProvider {
   searchBrands(market: string, query: string): Promise<VintedBrandOption[]>;
   baseline(search: SavedSearch): Promise<ProviderSearchResult>;
   search(search: SavedSearch, cursor?: string): Promise<ProviderSearchResult>;
+  getItemSellerDetails?(url: string): Promise<{
+    sellerName?: string;
+    sellerRating?: number;
+    sellerReviewCount?: number;
+  }>;
   close?(): Promise<void>;
 }
 
@@ -346,6 +351,18 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     return this.collect(search);
   }
 
+  async getItemSellerDetails(url: string): Promise<{ sellerName?: string; sellerRating?: number; sellerReviewCount?: number }> {
+    return this.enqueue(async () => {
+      const waitMs = this.lastNavigationAt + this.minIntervalMs - Date.now();
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      this.lastNavigationAt = Date.now();
+      return this.helperRequest("item-seller", {
+        url,
+        navigationTimeoutMs: this.navigationTimeoutMs
+      }, this.navigationTimeoutMs + 20_000);
+    });
+  }
+
   async close(): Promise<void> {
     await this.queue.catch(() => undefined);
     if (this.helperPromise) {
@@ -513,7 +530,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
     if (child.exitCode === null) child.kill("SIGKILL");
   }
 
-  private async helperRequest<T>(type: "health" | "collect" | "filters" | "brands" | "close", payload: object, timeoutMs: number): Promise<T> {
+  private async helperRequest<T>(type: "health" | "collect" | "item-seller" | "filters" | "brands" | "close", payload: object, timeoutMs: number): Promise<T> {
     const child = await this.helper();
     const id = ++this.helperRequestId;
     return new Promise<T>((resolve, reject) => {

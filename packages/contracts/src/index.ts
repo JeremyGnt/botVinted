@@ -134,6 +134,8 @@ export interface CatalogItem {
   color?: string;
   sellerName?: string;
   sellerCountry?: string;
+  sellerRating?: number;
+  sellerReviewCount?: number;
   publishedAt: string;
   firstSeenAt?: string;
   mediaCacheAllowed: boolean;

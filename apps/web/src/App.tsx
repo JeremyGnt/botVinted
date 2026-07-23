@@ -367,7 +367,6 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
   const showToast = useUiStore((state) => state.showToast);
   const [linkCopied, setLinkCopied] = useState(false);
   const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
-  const [toggleFeedback, setToggleFeedback] = useState("");
   const update = useMutation({
     mutationFn: (enabled: boolean) => apiFetch<SavedSearch>(`/api/searches/${search.id}`, { method: "PATCH", ...jsonBody({ enabled }) }),
     onMutate: (enabled) => {
@@ -376,11 +375,8 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
       queryClient.setQueryData<SavedSearch[]>(["searches"], (searches) => searches?.map((item) => item.id === search.id ? { ...item, enabled } : item));
       return { previousSearches };
     },
-    onSuccess: (updated, enabled) => {
+    onSuccess: (updated) => {
       queryClient.setQueryData<SavedSearch[]>(["searches"], (searches) => searches?.map((item) => item.id === search.id ? updated : item));
-      setToggleFeedback(enabled ? "Radar activé" : "Radar en pause");
-      showToast(enabled ? "Radar activé" : "Radar mis en pause");
-      window.setTimeout(() => setToggleFeedback(""), 2_200);
       void queryClient.invalidateQueries({ queryKey: ["searches"] });
     },
     onError: (_error, _enabled, context) => {
@@ -412,8 +408,8 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
   const sizeLabels = labelValues("sizeLabels", search.filters.sizes);
   const summary = [search.query, categoryLabel, brandLabels.length ? brandLabels.join(", ") : undefined, sizeLabels.length ? `Tailles : ${sizeLabels.join(", ")}` : undefined].filter(Boolean).join(" · ");
   const enabled = pendingEnabled ?? search.enabled;
-  return <article className={`search-card ${enabled ? "active" : "inactive"} ${update.isPending ? "is-updating" : ""}`} style={{ "--search-color": search.color } as React.CSSProperties}>
-    <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><div className="search-toggle"><span className={`toggle-feedback ${toggleFeedback ? "visible" : ""}`} role="status" aria-live="polite">{toggleFeedback}</span><label className={`switch ${update.isPending ? "switch--saving" : ""}`}><input type="checkbox" aria-label={`${enabled ? "Désactiver" : "Activer"} le radar ${search.name}`} checked={enabled} disabled={update.isPending} onChange={(event) => update.mutate(event.target.checked)}/><span/></label></div></div>
+  return <article className={`search-card ${enabled ? "active" : "inactive"}`} style={{ "--search-color": search.color } as React.CSSProperties}>
+    <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><div className="search-toggle"><label className="switch"><input type="checkbox" aria-label={`${enabled ? "Désactiver" : "Activer"} le radar ${search.name}`} checked={enabled} disabled={update.isPending} onChange={(event) => update.mutate(event.target.checked)}/><span/></label></div></div>
       <p>{summary || "Filtres Vinted"}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
       <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => void copyLink()}><Icon name={linkCopied ? "check" : "copy"} size={17}/>{linkCopied ? "Copié !" : "Copier le lien"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
     </div>
@@ -853,6 +849,12 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   const queryClient = useQueryClient();
   const now = useRelativeTimeClock();
   const item = useQuery({ queryKey: ["item", id], queryFn: () => apiFetch<FeedItem>(`/api/items/${id}`) });
+  const seller = useQuery({
+    queryKey: ["item-seller", id],
+    queryFn: () => apiFetch<Pick<FeedItem, "sellerName" | "sellerRating" | "sellerReviewCount">>(`/api/items/${id}/seller`),
+    enabled: Boolean(item.data),
+    retry: false
+  });
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     const frame = window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
@@ -861,10 +863,42 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   useEffect(() => {
     if (item.data && !item.data.isRead) void apiFetch(`/api/items/${id}/read`, { method: "POST", ...jsonBody({ read: true }) }).then(() => void queryClient.invalidateQueries({ queryKey: ["feed"] }));
   }, [item.data, id, queryClient]);
-  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/></div><DetailSkeleton/></main>;
+  if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button></div><DetailSkeleton/></main>;
   if (!item.data) return <main className="detail-page"><ErrorState message="Cette annonce n’est plus disponible." retry={() => void item.refetch()}/></main>;
   const data = item.data;
-  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.firstSeenAt, now)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{conditionLabel(data.condition)}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
+  const sellerData = seller.data ?? data;
+  const reviewCount = sellerData.sellerReviewCount;
+  const ratingLabel = typeof sellerData.sellerRating === "number"
+    ? `★ ${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(sellerData.sellerRating)}/5${typeof reviewCount === "number" ? ` · ${new Intl.NumberFormat("fr-FR").format(reviewCount)} avis` : ""}`
+    : reviewCount === 0 ? "Aucun avis" : seller.isFetching ? "Chargement de la note…" : "Note indisponible";
+  return <main className="detail-page">
+    <div className="detail-header">
+      <button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button>
+      <a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a>
+    </div>
+    <ImageCarousel item={data} large/>
+    <section className="detail-content">
+      <header className="detail-summary">
+        <div className="detail-context">
+          <div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div>
+          <span className="detail-age">{relativeDate(data.firstSeenAt, now)}</span>
+        </div>
+        <h1>{data.title}</h1>
+        <strong className="detail-price">{formatPrice(data.price, data.currency)}</strong>
+      </header>
+      <dl className="detail-facts">
+        <div><dt>Marque</dt><dd>{data.brand ?? "—"}</dd></div>
+        <div><dt>Taille</dt><dd>{data.size ?? "—"}</dd></div>
+        <div><dt>État</dt><dd>{conditionLabel(data.condition)}</dd></div>
+        <div className="seller-fact"><dt>Vendeur</dt><dd>{sellerData.sellerName ?? (seller.isFetching ? "Chargement…" : "—")}<small>{ratingLabel}</small></dd></div>
+      </dl>
+      <section className="detail-description" aria-labelledby="detail-description-title">
+        <h2 id="detail-description-title">Description</h2>
+        <p className="description">{data.description}</p>
+      </section>
+      <a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer"><span>Voir l’article sur Vinted</span><Icon name="external" size={19}/></a>
+    </section>
+  </main>;
 }
 
 function DetailSkeleton() { return <div className="detail-skeleton" aria-label="Chargement de l’annonce" aria-busy="true"><div className="skeleton image"/><section><i className="skeleton tag"/><i className="skeleton title"/><i className="skeleton price"/><div className="skeleton-facts">{[0, 1, 2, 3].map((id) => <i className="skeleton" key={id}/>)}</div><i className="skeleton description"/><i className="skeleton description short"/></section></div>; }

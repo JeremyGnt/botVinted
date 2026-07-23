@@ -198,6 +198,23 @@ export class MemoryRepository implements Repository {
     return this.aggregateFeed(ownerId).find((item) => item.id === itemId) ?? null;
   }
 
+  async updateItemSellerDetails(ownerId: string, itemId: string, details: {
+    sellerName?: string;
+    sellerRating?: number;
+    sellerReviewCount?: number;
+    fetchedAt: string;
+  }): Promise<FeedItem | null> {
+    const accessible = await this.getFeedItem(ownerId, itemId);
+    const item = this.items.get(itemId);
+    if (!accessible || !item) return null;
+    item.sellerName = details.sellerName ?? item.sellerName;
+    item.sellerRating = details.sellerRating;
+    item.sellerReviewCount = details.sellerReviewCount;
+    item.metadata = { ...item.metadata, sellerDetailsFetchedAt: details.fetchedAt };
+    this.items.set(itemId, item);
+    return this.getFeedItem(ownerId, itemId);
+  }
+
   async markItemRead(ownerId: string, itemId: string, read: boolean): Promise<boolean> {
     let found = false;
     this.matches = this.matches.map((match) => match.ownerId === ownerId && match.itemId === itemId ? (found = true, { ...match, isRead: read, isNew: read ? false : match.isNew }) : match);

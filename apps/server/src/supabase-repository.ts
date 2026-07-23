@@ -45,13 +45,23 @@ function searchPayload(ownerId: string, input: CreateSearchInput | UpdateSearchI
 }
 
 function mapCatalogItem(row: Row): CatalogItem & { id: string; firstSeenAt: string } {
+  const metadata = row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+    ? row.metadata as Record<string, unknown>
+    : {};
+  const sellerRating = typeof metadata.sellerRating === "number" && metadata.sellerRating >= 0 && metadata.sellerRating <= 5
+    ? metadata.sellerRating
+    : undefined;
+  const sellerReviewCount = typeof metadata.sellerReviewCount === "number" && metadata.sellerReviewCount >= 0
+    ? metadata.sellerReviewCount
+    : undefined;
   return {
     id: row.id, provider: row.provider, externalId: row.external_id, market: row.market, title: row.title,
     description: row.description ?? "", price: Number(row.price), currency: row.currency, url: row.url,
     images: row.images ?? [], brand: row.brand ?? undefined, size: row.size ?? undefined,
     condition: row.condition ?? undefined, color: row.color ?? undefined, sellerName: row.seller_name ?? undefined,
-    sellerCountry: row.seller_country ?? undefined, publishedAt: row.published_at, firstSeenAt: row.first_seen_at,
-    mediaCacheAllowed: row.media_cache_allowed, metadata: row.metadata ?? {}
+    sellerCountry: row.seller_country ?? undefined, sellerRating, sellerReviewCount,
+    publishedAt: row.published_at, firstSeenAt: row.first_seen_at,
+    mediaCacheAllowed: row.media_cache_allowed, metadata
   };
 }
 
@@ -122,16 +132,19 @@ export class SupabaseRepository implements Repository {
   async persistProviderItems(search: SavedSearch, items: CatalogItem[], baseline: boolean): Promise<PersistedItemResult[]> {
     const results: PersistedItemResult[] = [];
     for (const item of items) {
-      const { data: stored, error: storedError } = await this.client.from("items").select("images")
+      const { data: stored, error: storedError } = await this.client.from("items").select("images, metadata, seller_name")
         .eq("provider", item.provider).eq("market", item.market).eq("external_id", item.externalId).maybeSingle();
       if (storedError) throw new Error(`findStoredItem: ${storedError.message}`);
       const images = item.images.length ? item.images : (stored?.images ?? []);
       const itemRow = assertResult(await this.client.from("items").upsert({
         provider: item.provider, external_id: item.externalId, market: item.market, title: item.title,
         description: item.description, price: item.price, currency: item.currency, url: item.url, images,
-        brand: item.brand, size: item.size, condition: item.condition, color: item.color, seller_name: item.sellerName,
+        brand: item.brand, size: item.size, condition: item.condition, color: item.color, seller_name: item.sellerName ?? stored?.seller_name,
         seller_country: item.sellerCountry, published_at: item.publishedAt, media_cache_allowed: item.mediaCacheAllowed,
-        metadata: item.metadata ?? {}
+        metadata: {
+          ...(stored?.metadata && typeof stored.metadata === "object" && !Array.isArray(stored.metadata) ? stored.metadata : {}),
+          ...(item.metadata ?? {})
+        }
       }, { onConflict: "provider,market,external_id" }).select("*").single(), "upsertItem") as Row;
       const { data: existing, error } = await this.client.from("search_matches").select("id").eq("search_id", search.id).eq("item_id", itemRow.id).maybeSingle();
       if (error) throw new Error(`findMatch: ${error.message}`);
@@ -216,6 +229,34 @@ export class SupabaseRepository implements Repository {
   async getFeedItem(ownerId: string, itemId: string): Promise<FeedItem | null> {
     const page = await this.getFeed(ownerId, { range: "all", limit: 200 });
     return page.items.find((item) => item.id === itemId) ?? null;
+  }
+
+  async updateItemSellerDetails(ownerId: string, itemId: string, details: {
+    sellerName?: string;
+    sellerRating?: number;
+    sellerReviewCount?: number;
+    fetchedAt: string;
+  }): Promise<FeedItem | null> {
+    const item = await this.getFeedItem(ownerId, itemId);
+    if (!item) return null;
+    const metadata = {
+      ...(item.metadata ?? {}),
+      sellerRating: details.sellerRating,
+      sellerReviewCount: details.sellerReviewCount,
+      sellerDetailsFetchedAt: details.fetchedAt
+    };
+    const result = await this.client.from("items").update({
+      seller_name: details.sellerName ?? item.sellerName,
+      metadata
+    }).eq("id", itemId);
+    if (result.error) throw new Error(`updateItemSellerDetails: ${result.error.message}`);
+    return {
+      ...item,
+      sellerName: details.sellerName ?? item.sellerName,
+      sellerRating: details.sellerRating,
+      sellerReviewCount: details.sellerReviewCount,
+      metadata
+    };
   }
 
   async markItemRead(ownerId: string, itemId: string, read: boolean): Promise<boolean> {
