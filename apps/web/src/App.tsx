@@ -965,22 +965,34 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
   const ratingLabel = typeof sellerData.sellerRating === "number"
     ? `★ ${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(sellerData.sellerRating)}/5${typeof reviewCount === "number" ? ` · ${new Intl.NumberFormat("fr-FR").format(reviewCount)} avis` : ""}`
     : reviewCount === 0 ? "Aucun avis" : seller.isFetching ? "Chargement de la note…" : "Note indisponible";
+  const detailChips = [
+    data.brand || data.title,
+    data.size,
+    data.condition && conditionLabel(data.condition)
+  ].filter((detail): detail is string => Boolean(detail));
   return <main className="detail-page">
-    <div className="detail-header">
-      <button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button>
-      <a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a>
-    </div>
-    <ImageCarousel item={data} large/>
+    <section className="detail-hero" aria-label={`Aperçu de ${data.title}`}>
+      <div className="detail-header">
+        <button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button>
+      </div>
+      <ImageCarousel item={data} large/>
+      <div className="detail-hero-meta">
+        <span className="detail-hero-age">{relativeDate(data.firstSeenAt, now)}</span>
+        <strong className="detail-hero-price">{formatPrice(data.price, data.currency)}</strong>
+        <div className="detail-hero-chips" aria-label="Détails de l’annonce">
+          {detailChips.map((detail, index) => <span key={`${detail}-${index}`}>{detail}</span>)}
+        </div>
+      </div>
+      <a className="card-vinted-link detail-vinted-link" href={data.url} target="_blank" rel="noopener noreferrer" aria-label={`Voir ${data.title} sur Vinted`} title="Voir sur Vinted">
+        <Icon name="arrow-up-right" size={23}/>
+      </a>
+    </section>
     <section className="detail-content">
       <header className="detail-summary">
         <div className="detail-context">
           <div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div>
-          <span className="detail-age">{relativeDate(data.firstSeenAt, now)}</span>
         </div>
-        <div className="detail-heading">
-          <h1>{data.title}</h1>
-          <strong className="detail-price">{formatPrice(data.price, data.currency)}</strong>
-        </div>
+        <h1>{data.title}</h1>
       </header>
       <section className="detail-information" aria-labelledby="detail-information-title">
         <h2 id="detail-information-title">Informations</h2>
@@ -1002,9 +1014,6 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
         <p className="description">{data.description}</p>
       </section>
     </section>
-    <div className="detail-action-bar">
-      <a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer"><span>Voir l’article sur Vinted</span><Icon name="external" size={18}/></a>
-    </div>
   </main>;
 }
 
@@ -1134,7 +1143,7 @@ function BackToTop() {
 
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {
