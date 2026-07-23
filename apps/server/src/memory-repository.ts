@@ -5,6 +5,7 @@ import type {
   CreateSearchInput,
   FeedItem,
   FeedPage,
+  ItemImage,
   PushSubscriptionInput,
   SavedSearch,
   UpdateSearchInput,
@@ -211,6 +212,16 @@ export class MemoryRepository implements Repository {
     item.sellerRating = details.sellerRating;
     item.sellerReviewCount = details.sellerReviewCount;
     item.metadata = { ...item.metadata, sellerDetailsFetchedAt: details.fetchedAt };
+    this.items.set(itemId, item);
+    return this.getFeedItem(ownerId, itemId);
+  }
+
+  async updateItemImages(ownerId: string, itemId: string, images: ItemImage[], fetchedAt: string): Promise<FeedItem | null> {
+    const accessible = await this.getFeedItem(ownerId, itemId);
+    const item = this.items.get(itemId);
+    if (!accessible || !item) return null;
+    if (images.length >= item.images.length) item.images = structuredClone(images);
+    item.metadata = { ...item.metadata, galleryFetchedAt: fetchedAt };
     this.items.set(itemId, item);
     return this.getFeedItem(ownerId, itemId);
   }

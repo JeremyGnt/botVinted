@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import type {
-  CreateSearchInput, FeedItem, FeedPage, PublicConfig, SavedSearch, SearchFilters, UserSettings,
+  CreateSearchInput, FeedItem, FeedPage, ItemImage, PublicConfig, SavedSearch, SearchFilters, UserSettings,
   VintedBrandOption, VintedCategoryOption, VintedFilterCatalog, WorkerStatus
 } from "@pga/contracts";
 import { buildVintedSearchUrl } from "@pga/contracts";
@@ -189,29 +189,76 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
   const [index, setIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
   const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set());
+  const [nearViewport, setNearViewport] = useState(large);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const pendingSwipe = useRef<-1 | 1 | null>(null);
   const gesture = useRef<{
     pointerId: number | null;
-    pointerType: string;
     x: number;
     y: number;
     scrollLeft: number;
+    startIndex: number;
     axis: "undecided" | "horizontal" | "vertical";
     moved: boolean;
     suppressClick: boolean;
-  }>({ pointerId: null, pointerType: "", x: 0, y: 0, scrollLeft: 0, axis: "undecided", moved: false, suppressClick: false });
-  const images = item.images.filter((image) => Boolean(image.url) && !failedImages.has(image.url));
+  }>({ pointerId: null, x: 0, y: 0, scrollLeft: 0, startIndex: 0, axis: "undecided", moved: false, suppressClick: false });
+  const galleryFetched = typeof item.metadata?.galleryFetchedAt === "string";
+  useEffect(() => {
+    if (large) {
+      setNearViewport(true);
+      return;
+    }
+    const element = wrapRef.current;
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        setNearViewport(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "200px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [large, item.id]);
+  const gallery = useQuery<{ images: ItemImage[] }>({
+    queryKey: ["item-gallery", item.id],
+    queryFn: () => apiFetch<{ images: ItemImage[] }>(`/api/items/${item.id}/gallery`),
+    enabled: nearViewport && !galleryFetched,
+    retry: false,
+    staleTime: 24 * 60 * 60_000
+  });
+  const sourceImages = gallery.data?.images.length ? gallery.data.images : item.images;
+  const images = sourceImages.filter((image) => Boolean(image.url) && !failedImages.has(image.url));
+  useEffect(() => {
+    const direction = pendingSwipe.current;
+    const element = ref.current;
+    if (!direction || images.length < 2 || !element) return;
+    pendingSwipe.current = null;
+    const width = Math.max(1, element.clientWidth);
+    const currentIndex = Math.round(element.scrollLeft / width);
+    const target = Math.max(0, Math.min(images.length - 1, currentIndex + direction));
+    element.scrollTo({
+      left: target * width,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+    });
+    setIndex(target);
+  }, [images.length]);
   const onScroll = () => {
     const element = ref.current;
     if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    setNearViewport(true);
     gesture.current = {
       pointerId: event.pointerId,
-      pointerType: event.pointerType,
       x: event.clientX,
       y: event.clientY,
       scrollLeft: event.currentTarget.scrollLeft,
+      startIndex: Math.round(event.currentTarget.scrollLeft / Math.max(1, event.currentTarget.clientWidth)),
       axis: "undecided",
       moved: false,
       suppressClick: false
@@ -228,20 +275,51 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
     if (current.axis === "undecided" && Math.max(deltaX, deltaY) > 8) {
       current.axis = deltaX > deltaY ? "horizontal" : "vertical";
     }
-    if (current.axis !== "horizontal" || current.pointerType === "touch") return;
+    if (current.axis !== "horizontal") return;
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointers and older WebKit builds can reject capture; the
+        // drag still works while the pointer remains over the carousel.
+      }
     }
-    event.preventDefault();
+    event.currentTarget.classList.add("is-dragging");
+    if (event.cancelable) event.preventDefault();
     event.currentTarget.scrollLeft = current.scrollLeft - offsetX;
   };
   const finishGesture = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = gesture.current;
     if (current.pointerId !== event.pointerId) return;
     current.suppressClick = current.moved;
+    if (current.axis === "horizontal") {
+      const element = event.currentTarget;
+      const width = Math.max(1, element.clientWidth);
+      const offsetX = event.clientX - current.x;
+      const threshold = Math.min(72, width * 0.16);
+      const direction = offsetX < 0 ? 1 : -1;
+      const directionalTarget = current.startIndex + direction;
+      if (images.length < 2 && Math.abs(offsetX) >= threshold) pendingSwipe.current = direction;
+      const target = Math.max(0, Math.min(
+        images.length - 1,
+        event.type === "pointercancel" || Math.abs(offsetX) < threshold
+          ? Math.round(element.scrollLeft / width)
+          : directionalTarget
+      ));
+      element.classList.remove("is-dragging");
+      element.scrollTo({
+        left: target * width,
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+      });
+      setIndex(target);
+    }
     current.pointerId = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // The browser may already have released it after pointercancel.
+      }
     }
   };
   const preventOpenAfterSwipe = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -250,7 +328,7 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
     event.stopPropagation();
     gesture.current.suppressClick = false;
   };
-  return <div className={`carousel-wrap ${large ? "large" : ""} ${images.length && !loadedImages.has(images[0]!.url) ? "is-loading" : ""}`}>
+  return <div ref={wrapRef} className={`carousel-wrap ${large ? "large" : ""} ${images.length && !loadedImages.has(images[0]!.url) ? "is-loading" : ""}`}>
     <div className="carousel" ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} onClickCapture={preventOpenAfterSwipe} role="group" aria-label={images.length > 1 ? `Photos de l’annonce, ${images.length} images` : "Photo de l’annonce"}>
       {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} fetchPriority={imageIndex === 0 ? "high" : "auto"} decoding="async" draggable={false} referrerPolicy="no-referrer" onLoad={() => setLoadedImages((current) => new Set(current).add(image.url))} onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
         : <div className="image-fallback"><Icon name="shield" size={42}/></div>}
@@ -883,21 +961,34 @@ function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => 
           <div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div>
           <span className="detail-age">{relativeDate(data.firstSeenAt, now)}</span>
         </div>
-        <h1>{data.title}</h1>
-        <strong className="detail-price">{formatPrice(data.price, data.currency)}</strong>
+        <div className="detail-heading">
+          <h1>{data.title}</h1>
+          <strong className="detail-price">{formatPrice(data.price, data.currency)}</strong>
+        </div>
       </header>
-      <dl className="detail-facts">
-        <div><dt>Marque</dt><dd>{data.brand ?? "—"}</dd></div>
-        <div><dt>Taille</dt><dd>{data.size ?? "—"}</dd></div>
-        <div><dt>État</dt><dd>{conditionLabel(data.condition)}</dd></div>
-        <div className="seller-fact"><dt>Vendeur</dt><dd>{sellerData.sellerName ?? (seller.isFetching ? "Chargement…" : "—")}<small>{ratingLabel}</small></dd></div>
-      </dl>
+      <section className="detail-information" aria-labelledby="detail-information-title">
+        <h2 id="detail-information-title">Informations</h2>
+        <dl className="detail-facts">
+          <div><dt>Marque</dt><dd>{data.brand ?? "—"}</dd></div>
+          <div><dt>Taille</dt><dd>{data.size ?? "—"}</dd></div>
+          <div><dt>État</dt><dd>{conditionLabel(data.condition)}</dd></div>
+        </dl>
+      </section>
+      <section className="detail-seller" aria-labelledby="detail-seller-title">
+        <div>
+          <h2 id="detail-seller-title">Vendeur</h2>
+          <strong>{sellerData.sellerName ?? (seller.isFetching ? "Chargement…" : "—")}</strong>
+        </div>
+        <span className="seller-rating">{ratingLabel}</span>
+      </section>
       <section className="detail-description" aria-labelledby="detail-description-title">
         <h2 id="detail-description-title">Description</h2>
         <p className="description">{data.description}</p>
       </section>
-      <a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer"><span>Voir l’article sur Vinted</span><Icon name="external" size={19}/></a>
     </section>
+    <div className="detail-action-bar">
+      <a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer"><span>Voir l’article sur Vinted</span><Icon name="external" size={18}/></a>
+    </div>
   </main>;
 }
 

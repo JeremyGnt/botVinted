@@ -2,6 +2,7 @@ import type {
   CatalogItem,
   CreateSearchInput,
   FeedPage,
+  ItemImage,
   PushSubscriptionInput,
   SavedSearch,
   UpdateSearchInput,
@@ -71,6 +72,7 @@ export interface Repository {
     sellerReviewCount?: number;
     fetchedAt: string;
   }): Promise<FeedPage["items"][number] | null>;
+  updateItemImages(ownerId: string, itemId: string, images: ItemImage[], fetchedAt: string): Promise<FeedPage["items"][number] | null>;
   markItemRead(ownerId: string, itemId: string, read: boolean): Promise<boolean>;
   getSettings(ownerId: string): Promise<UserSettings>;
   updateSettings(ownerId: string, input: Partial<UserSettings>): Promise<UserSettings>;

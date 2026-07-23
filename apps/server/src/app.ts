@@ -211,6 +211,29 @@ export function createApp(dependencies: AppDependencies = {}) {
       if (!item) throw new HttpError(404, "ITEM_NOT_FOUND", "Annonce introuvable");
       return item;
     })
+    .get("/api/items/:id/gallery", async ({ request, params }) => {
+      const owner = await ownerId(request);
+      const item = await repository.getFeedItem(owner, params.id);
+      if (!item) throw new HttpError(404, "ITEM_NOT_FOUND", "Annonce introuvable");
+      const fetchedAt = typeof item.metadata?.galleryFetchedAt === "string"
+        ? new Date(item.metadata.galleryFetchedAt).getTime()
+        : 0;
+      if (!provider.getItemImages || fetchedAt > Date.now() - 24 * 60 * 60_000) {
+        return { images: item.images };
+      }
+      rateLimit(request, "item-gallery", 30, 60_000);
+      try {
+        const images = await provider.getItemImages(item.url, item.title);
+        const updated = await repository.updateItemImages(owner, params.id, images, new Date().toISOString());
+        return { images: updated?.images ?? item.images };
+      } catch (error) {
+        logger.warn("item_gallery_fetch_failed", {
+          itemId: params.id,
+          message: error instanceof Error ? error.message : String(error)
+        });
+        throw new HttpError(502, "GALLERY_UNAVAILABLE", "La galerie de l’annonce est momentanément indisponible");
+      }
+    })
     .get("/api/items/:id/seller", async ({ request, params }) => {
       const owner = await ownerId(request);
       const item = await repository.getFeedItem(owner, params.id);

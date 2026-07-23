@@ -5,6 +5,7 @@ import type {
   CreateSearchInput,
   FeedItem,
   FeedPage,
+  ItemImage,
   PushSubscriptionInput,
   SavedSearch,
   UpdateSearchInput,
@@ -257,6 +258,19 @@ export class SupabaseRepository implements Repository {
       sellerReviewCount: details.sellerReviewCount,
       metadata
     };
+  }
+
+  async updateItemImages(ownerId: string, itemId: string, images: ItemImage[], fetchedAt: string): Promise<FeedItem | null> {
+    const item = await this.getFeedItem(ownerId, itemId);
+    if (!item) return null;
+    const resolvedImages = images.length >= item.images.length ? images : item.images;
+    const metadata = { ...(item.metadata ?? {}), galleryFetchedAt: fetchedAt };
+    const result = await this.client.from("items").update({
+      images: resolvedImages,
+      metadata
+    }).eq("id", itemId);
+    if (result.error) throw new Error(`updateItemImages: ${result.error.message}`);
+    return { ...item, images: resolvedImages, metadata };
   }
 
   async markItemRead(ownerId: string, itemId: string, read: boolean): Promise<boolean> {

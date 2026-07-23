@@ -1,5 +1,6 @@
 import type {
   CatalogItem,
+  ItemImage,
   ProviderHealth,
   ProviderSearchResult,
   SavedSearch,
@@ -27,6 +28,7 @@ export interface CatalogProvider {
     sellerRating?: number;
     sellerReviewCount?: number;
   }>;
+  getItemImages?(url: string, alt?: string): Promise<ItemImage[]>;
   close?(): Promise<void>;
 }
 
@@ -227,6 +229,78 @@ function itemIdFromHref(href: string): string | null {
   }
 }
 
+interface RawVintedGalleryPhoto {
+  image_no?: number;
+  width?: number;
+  height?: number;
+  url?: string;
+}
+
+function matchingBracketEnd(value: string, start: number): number {
+  let depth = 0;
+  for (let index = start; index < value.length; index += 1) {
+    if (value[index] === "[") depth += 1;
+    if (value[index] !== "]") continue;
+    depth -= 1;
+    if (depth === 0) return index;
+  }
+  return -1;
+}
+
+export function extractVintedGalleryImages(html: string, itemId: string, alt?: string): ItemImage[] {
+  const formats = [
+    {
+      gallery: '\\"name\\":\\"gallery\\"',
+      item: `\\"item_id\\":${itemId}`,
+      photos: '\\"photos\\":',
+      escaped: true
+    },
+    {
+      gallery: '"name":"gallery"',
+      item: `"item_id":${itemId}`,
+      photos: '"photos":',
+      escaped: false
+    }
+  ];
+
+  for (const format of formats) {
+    let searchFrom = 0;
+    while (searchFrom < html.length) {
+      const galleryStart = html.indexOf(format.gallery, searchFrom);
+      if (galleryStart < 0) break;
+      searchFrom = galleryStart + format.gallery.length;
+      const galleryPrefix = html.slice(galleryStart, galleryStart + 1_000);
+      if (!galleryPrefix.includes(format.item)) continue;
+      const photosMarker = html.indexOf(format.photos, galleryStart);
+      if (photosMarker < 0 || photosMarker > galleryStart + 1_000) continue;
+      const arrayStart = html.indexOf("[", photosMarker + format.photos.length);
+      if (arrayStart < 0) continue;
+      const arrayEnd = matchingBracketEnd(html, arrayStart);
+      if (arrayEnd < 0) continue;
+      const raw = html.slice(arrayStart, arrayEnd + 1);
+      try {
+        const photos = JSON.parse(format.escaped ? raw.replace(/\\"/g, '"') : raw) as RawVintedGalleryPhoto[];
+        return photos
+          .sort((left, right) => (left.image_no ?? 0) - (right.image_no ?? 0))
+          .flatMap((photo): ItemImage[] => {
+            const url = httpUrl(photo.url);
+            if (!url || !/(?:^|\.)vinted\.net$/i.test(new URL(url).hostname)) return [];
+            return [{
+              url,
+              ...(photo.width ? { width: photo.width } : {}),
+              ...(photo.height ? { height: photo.height } : {}),
+              ...(alt ? { alt } : {})
+            }];
+          });
+      } catch {
+        // Vinted can ship more than one serialized page payload. Keep looking
+        // if one of them is incomplete rather than discarding the gallery.
+      }
+    }
+  }
+  return [];
+}
+
 function titleFromCard(card: RawVintedCard, href: string): string {
   const imageTitle = card.imageAlt?.split("|")[0]?.split(/,\s*marque\s*:/i)[0]?.trim();
   if (imageTitle && imageTitle.toLocaleLowerCase("fr-FR") !== card.brand?.toLocaleLowerCase("fr-FR")) return imageTitle;
@@ -361,6 +435,32 @@ export class VintedPlaywrightProvider implements CatalogProvider {
         navigationTimeoutMs: this.navigationTimeoutMs
       }, this.navigationTimeoutMs + 20_000);
     });
+  }
+
+  async getItemImages(url: string, alt?: string): Promise<ItemImage[]> {
+    const itemId = itemIdFromHref(url);
+    if (!itemId) throw new Error("Navigation refusée hors d’une annonce Vinted autorisée");
+    const response = await fetch(url, {
+      headers: {
+        accept: "text/html,application/xhtml+xml",
+        "accept-language": "fr-FR,fr;q=0.9,en;q=0.7",
+        "user-agent": "Mozilla/5.0 (compatible; VintBot/1.0)"
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(this.navigationTimeoutMs)
+    });
+    if (!response.ok || itemIdFromHref(response.url) !== itemId) {
+      throw new Error(`Vinted a répondu avec le statut HTTP ${response.status}`);
+    }
+    const html = await response.text();
+    const images = extractVintedGalleryImages(html, itemId, alt);
+    if (!images.length) {
+      if (/<title>[^<]*(?:captcha|access denied)|vérifions que vous êtes humain|verify you are human/i.test(html)) {
+        throw new Error("Vinted demande une vérification humaine ; aucun contournement CAPTCHA n’est exécuté");
+      }
+      throw new Error("La galerie de l’annonce Vinted est introuvable");
+    }
+    return images;
   }
 
   async close(): Promise<void> {

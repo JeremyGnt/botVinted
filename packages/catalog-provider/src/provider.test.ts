@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CatalogItem, SavedSearch } from "@pga/contracts";
-import { buildVintedFilterCatalog, buildVintedSearchUrl, createCatalogProvider, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
+import { buildVintedFilterCatalog, buildVintedSearchUrl, createCatalogProvider, extractVintedGalleryImages, itemMatchesSearch, normalizeSearchText, VintedPlaywrightProvider } from "./index";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -130,5 +130,13 @@ describe("matching du provider", () => {
     const provider = createCatalogProvider();
     expect(provider).toBeInstanceOf(VintedPlaywrightProvider);
     await provider.close?.();
+  });
+
+  it("extrait toutes les photos de la galerie sérialisée d’une annonce", () => {
+    const html = String.raw`<script>self.__next_f.push([1,"{\"data\":{\"name\":\"gallery\",\"data\":{\"item_id\":123,\"photos\":[{\"image_no\":2,\"width\":600,\"height\":800,\"url\":\"https://images1.vinted.net/t/photo-2/f800/image.webp?s=two\",\"thumbnails\":[]},{\"image_no\":1,\"width\":800,\"height\":600,\"url\":\"https://images1.vinted.net/t/photo-1/f800/image.webp?s=one\",\"thumbnails\":[]}]}}}"])</script>`;
+    expect(extractVintedGalleryImages(html, "123", "Veste test")).toEqual([
+      { url: "https://images1.vinted.net/t/photo-1/f800/image.webp?s=one", width: 800, height: 600, alt: "Veste test" },
+      { url: "https://images1.vinted.net/t/photo-2/f800/image.webp?s=two", width: 600, height: 800, alt: "Veste test" }
+    ]);
   });
 });
