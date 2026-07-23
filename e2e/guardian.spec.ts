@@ -11,10 +11,10 @@ async function swipeLeft(carousel: Locator) {
   const y = box.y + box.height / 2;
   const startX = box.x + box.width * 0.8;
   const endX = box.x + box.width * 0.2;
-  await carousel.dispatchEvent("pointerdown", { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: startX, clientY: y, button: 0 });
-  await carousel.dispatchEvent("pointermove", { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: (startX + endX) / 2, clientY: y });
-  await carousel.dispatchEvent("pointermove", { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: endX, clientY: y });
-  await carousel.dispatchEvent("pointerup", { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: endX, clientY: y, button: 0 });
+  await carousel.dispatchEvent("pointerdown", { pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: startX, clientY: y, button: 0 });
+  await carousel.dispatchEvent("pointermove", { pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: (startX + endX) / 2, clientY: y });
+  await carousel.dispatchEvent("pointermove", { pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: endX, clientY: y });
+  await carousel.dispatchEvent("pointerup", { pointerId: 7, pointerType: "mouse", isPrimary: true, clientX: endX, clientY: y, button: 0 });
 }
 
 test("affiche le radar et permet de créer une recherche", async ({ page }, testInfo) => {
@@ -90,10 +90,57 @@ test("permet de swiper les photos dans le feed puis dans le détail", async ({ p
   await expect.poll(() => feedCarousel.evaluate((element) => element.scrollLeft / element.clientWidth)).toBeGreaterThan(0.8);
   await expect(page.locator(".feed-card .carousel-dots span").nth(1)).toHaveClass(/active/);
 
-  await page.getByText(item.title, { exact: true }).click();
+  await page.getByRole("button", { name: `Ouvrir l’annonce ${item.title}` }).click();
   const detailCarousel = page.locator(".detail-page .carousel");
   await expect(detailCarousel.locator("img")).toHaveCount(3);
   await swipeLeft(detailCarousel);
   await expect.poll(() => detailCarousel.evaluate((element) => element.scrollLeft / element.clientWidth)).toBeGreaterThan(0.8);
   await expect(page.locator(".detail-page .carousel-dots span").nth(1)).toHaveClass(/active/);
+});
+
+test("restaure la position du feed après un retour depuis une annonce", async ({ page }) => {
+  const now = new Date().toISOString();
+  const items = Array.from({ length: 6 }, (_, index) => ({
+    id: `scroll-item-${index}`,
+    provider: "e2e-fixture",
+    externalId: `scroll-item-${index}`,
+    market: "FR",
+    title: `Annonce scroll ${index + 1}`,
+    description: "Une annonce utilisée pour vérifier la restauration du feed",
+    price: 20 + index,
+    currency: "EUR",
+    url: `https://www.vinted.fr/items/${index + 1}`,
+    images: [{ url: testImage(index % 2 ? "#8d4de8" : "#2166f3", String(index + 1)), alt: `Photo ${index + 1}` }],
+    brand: "Test",
+    size: "M",
+    condition: "very_good",
+    publishedAt: now,
+    firstSeenAt: now,
+    mediaCacheAllowed: false,
+    metadata: { galleryFetchedAt: now },
+    isRead: true,
+    isNew: false,
+    searches: [{ id: "e2e-search", name: "Test scroll", color: "#54D6B7" }]
+  }));
+  await page.route("**/api/feed?**", (route) => route.fulfill({ json: { items, nextCursor: null } }));
+  await page.route("**/api/items/scroll-item-*", (route) => {
+    const id = new URL(route.request().url()).pathname.split("/")[3];
+    const item = items.find((candidate) => candidate.id === id);
+    return route.fulfill({ json: item });
+  });
+
+  await authenticate(page);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await expect(page.locator(".feed-card").first()).toHaveCSS("opacity", "1");
+
+  const feed = page.locator(".app-content");
+  await feed.evaluate((element) => element.scrollTo({ top: 650, behavior: "instant" }));
+  await expect.poll(() => feed.evaluate((element) => element.scrollTop)).toBeGreaterThan(600);
+  const scrollTop = await feed.evaluate((element) => element.scrollTop);
+
+  await page.getByRole("button", { name: "Ouvrir l’annonce Annonce scroll 2" }).dispatchEvent("click");
+  await expect(page.locator(".detail-page")).toBeVisible();
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(feed).toBeVisible();
+  await expect.poll(() => feed.evaluate((element) => element.scrollTop)).toBeCloseTo(scrollTop, 0);
 });

@@ -403,7 +403,7 @@ img { display: block; max-width: 100%; }
   scrollbar-width: none;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
-  touch-action: pan-y pinch-zoom;
+  touch-action: pan-x pan-y pinch-zoom;
   -webkit-overflow-scrolling: touch;
   cursor: grab;
 }
@@ -1579,7 +1579,8 @@ body::before { display: none; }
 }
 .setting-card.featured { background: var(--surface); }
 .setting-icon { background: var(--accent-soft); color: var(--accent); }
-.notification-setting-icon { border: 0; background: var(--surface-muted); color: var(--secondary); }
+.notification-setting-card { gap: .7rem; }
+.notification-setting-icon { width: 1.375rem; height: 1.375rem; border: 0; border-radius: 0; background: transparent; color: var(--secondary); }
 .notification-setting-button { min-height: 2.65rem; }
 .choice-cards { gap: .7rem; }
 .choice-cards button { min-height: 7.35rem; border: 0; border-radius: 1.1rem; background: var(--surface); box-shadow: var(--shadow-small); }
@@ -2626,6 +2627,11 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .feed-card.read:hover {
   opacity: .72;
 }
+:root[data-theme="light"] .feed-card.read,
+:root[data-theme="light"] .feed-card.read:hover,
+:root[data-theme="light"] .feed-card.read:focus-within {
+  opacity: 1;
+}
 .feed-card-open {
   position: relative;
   z-index: 1;
@@ -2942,7 +2948,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   position: absolute;
   z-index: 5;
   right: 0;
-  bottom: 1.55rem;
+  bottom: 2.95rem;
   left: 0;
   display: grid;
   gap: .38rem;
@@ -2966,19 +2972,22 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 }
 .detail-vinted-link {
   right: 1.05rem;
-  bottom: 2.25rem;
+  bottom: 3.65rem;
 }
 .detail-content {
   position: relative;
   z-index: 2;
   width: min(calc(100% - 1rem), 32rem);
   min-height: 0;
-  margin: -1.35rem auto 0;
+  margin: -2.75rem auto 0;
   padding: 1.35rem 1.1rem 1.55rem;
   border: 0;
   border-radius: 1.5rem;
-  background: var(--surface);
+  background: #ffffff;
   box-shadow: var(--shadow-small);
+}
+:root[data-theme="dark"] .detail-content {
+  background: #1c1c1e;
 }
 .detail-summary {
   display: grid;
@@ -3062,7 +3071,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   }
   .detail-vinted-link {
     right: .85rem;
-    bottom: 2.1rem;
+    bottom: 3.5rem;
   }
 }
 

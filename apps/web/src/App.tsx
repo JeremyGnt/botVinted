@@ -1,5 +1,5 @@
 import {
-  useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject
+  useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject
 } from "react";
 import {
   useInfiniteQuery, useMutation, useQuery, useQueryClient
@@ -16,7 +16,7 @@ import { useAuthStore } from "./auth-store";
 import { disablePush, enablePush, getPushSubscription, isStandalone } from "./pwa";
 import { type AppTab, useUiStore } from "./stores";
 
-type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "bell-off" | "shield" | "arrow" | "arrow-up-right" | "refresh" | "check" | "trash" | "edit" | "copy" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
+type IconName = "feed" | "search" | "settings" | "plus" | "bell" | "bell-off" | "shield" | "arrow" | "arrow-up-right" | "send" | "refresh" | "check" | "trash" | "edit" | "copy" | "close" | "external" | "offline" | "chevron" | "eye" | "sun" | "moon" | "system";
 
 function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -26,6 +26,7 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     plus: <path d="M12 4v16M4 12h16"/>, bell: <><path d="M18 9a6 6 0 0 0-12 0c0 6.4-2.5 7-2.5 8.5h17C20.5 16 18 15.4 18 9"/><path d="M9.5 20h5"/></>, "bell-off": <><path d="M18 9a6 6 0 0 0-8.4-5.5M6.1 6.2A6.1 6.1 0 0 0 6 9c0 6.4-2.5 7-2.5 8.5h13"/><path d="M9.5 20h5M3 3l18 18"/></>,
     shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>, arrow: <><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></>,
     "arrow-up-right": <><path d="M7 17 17 7"/><path d="M8 7h9v9"/></>,
+    send: <><path d="m21 3-7.5 18-3.8-8.7L3 9.5Z"/><path d="M9.7 12.3 21 3"/></>,
     refresh: <><path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M18.5 9A7 7 0 0 0 6 6.5L4 9m16 6-2 2.5A7 7 0 0 1 5.5 15"/></>,
     check: <path d="m5 12 4 4L19 6"/>, trash: <><path d="M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 14h10l1-14"/></>,
     edit: <><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></>, close: <path d="m6 6 12 12M18 6 6 18"/>,
@@ -121,11 +122,19 @@ function springValue({
 function useAppRoute() {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => {
+    window.history.scrollRestoration = "manual";
     const change = () => setPath(window.location.pathname);
     window.addEventListener("popstate", change);
     return () => window.removeEventListener("popstate", change);
   }, []);
   const navigate = (next: string) => {
+    const feed = document.querySelector<HTMLElement>(".tab-feed .app-content");
+    if (feed) {
+      const currentState = typeof window.history.state === "object" && window.history.state !== null
+        ? window.history.state as Record<string, unknown>
+        : {};
+      window.history.replaceState({ ...currentState, feedScrollTop: feed.scrollTop }, "", window.location.href);
+    }
     window.history.pushState({}, "", next);
     setPath(new URL(next, window.location.origin).pathname);
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -195,17 +204,20 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
   const [nearViewport, setNearViewport] = useState(large);
   const wrapRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const scrollFrame = useRef(0);
   const pendingSwipe = useRef<-1 | 1 | null>(null);
   const gesture = useRef<{
     pointerId: number | null;
+    pointerType: string;
     x: number;
+    lastX: number;
     y: number;
     scrollLeft: number;
     startIndex: number;
     axis: "undecided" | "horizontal" | "vertical";
     moved: boolean;
     suppressClick: boolean;
-  }>({ pointerId: null, x: 0, y: 0, scrollLeft: 0, startIndex: 0, axis: "undecided", moved: false, suppressClick: false });
+  }>({ pointerId: null, pointerType: "", x: 0, lastX: 0, y: 0, scrollLeft: 0, startIndex: 0, axis: "undecided", moved: false, suppressClick: false });
   const galleryFetched = typeof item.metadata?.galleryFetchedAt === "string";
   useEffect(() => {
     if (large) {
@@ -249,16 +261,24 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
     });
     setIndex(target);
   }, [images.length]);
+  useEffect(() => () => window.cancelAnimationFrame(scrollFrame.current), []);
   const onScroll = () => {
-    const element = ref.current;
-    if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
+    window.cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = window.requestAnimationFrame(() => {
+      const element = ref.current;
+      if (!element) return;
+      const nextIndex = Math.round(element.scrollLeft / Math.max(1, element.clientWidth));
+      setIndex((currentIndex) => currentIndex === nextIndex ? currentIndex : nextIndex);
+    });
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     setNearViewport(true);
     gesture.current = {
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       x: event.clientX,
+      lastX: event.clientX,
       y: event.clientY,
       scrollLeft: event.currentTarget.scrollLeft,
       startIndex: Math.round(event.currentTarget.scrollLeft / Math.max(1, event.currentTarget.clientWidth)),
@@ -274,10 +294,14 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
     const offsetY = event.clientY - current.y;
     const deltaX = Math.abs(offsetX);
     const deltaY = Math.abs(offsetY);
+    current.lastX = event.clientX;
     if (Math.max(deltaX, deltaY) > 5) current.moved = true;
     if (current.axis === "undecided" && Math.max(deltaX, deltaY) > 8) {
       current.axis = deltaX > deltaY ? "horizontal" : "vertical";
     }
+    // Touchscreens get the browser's accelerated, momentum-based scrolling.
+    // Pointer-driven dragging remains available for a mouse or stylus.
+    if (current.pointerType === "touch") return;
     if (current.axis !== "horizontal") return;
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
       try {
@@ -295,7 +319,14 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
     const current = gesture.current;
     if (current.pointerId !== event.pointerId) return;
     current.suppressClick = current.moved;
-    if (current.axis === "horizontal") {
+    if (current.axis === "horizontal" && current.pointerType === "touch") {
+      const width = Math.max(1, event.currentTarget.clientWidth);
+      const offsetX = current.lastX - current.x;
+      const threshold = Math.min(72, width * 0.16);
+      if (images.length < 2 && Math.abs(offsetX) >= threshold) {
+        pendingSwipe.current = offsetX < 0 ? 1 : -1;
+      }
+    } else if (current.axis === "horizontal") {
       const element = event.currentTarget;
       const width = Math.max(1, element.clientWidth);
       const offsetX = event.clientX - current.x;
@@ -317,6 +348,7 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
       setIndex(target);
     }
     current.pointerId = null;
+    window.setTimeout(() => { gesture.current.suppressClick = false; }, 0);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       try {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -923,9 +955,9 @@ function SettingsPage() {
       <button className={theme === "dark" ? "selected" : ""} onClick={() => setTheme("dark")} aria-pressed={theme === "dark"}><span className="theme-preview dark"><Icon name="moon" size={18}/></span><span><strong>Sombre</strong><small>Noir, blanc et gris uniquement</small></span>{theme === "dark" && <Icon name="check" size={18}/>}</button>
     </div></section>
     <section className="settings-section"><h2>Notifications</h2>
-      {settings.isLoading ? <SettingCardSkeleton/> : <div className="setting-card featured"><div className="setting-icon notification-setting-icon"><Icon name="bell"/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={`${pushEnabled ? "secondary-button" : "primary-button"} notification-setting-button`} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>}
+      {settings.isLoading ? <SettingCardSkeleton/> : <div className="setting-card featured notification-setting-card"><div className="setting-icon notification-setting-icon"><Icon name={pushEnabled ? "bell" : "bell-off"}/></div><div><strong>Web Push iPhone</strong><span>{!isStandalone() ? "Installez la PWA avant l’activation" : pushEnabled ? "Actives sur cet appareil" : "Prêtes à être activées"}</span></div><button className={`${pushEnabled ? "secondary-button" : "primary-button"} notification-setting-button`} onClick={() => void togglePush()} disabled={pushBusy}>{pushBusy ? "…" : pushEnabled ? "Désactiver" : "Activer"}</button></div>}
       {!isStandalone() && <div className="install-steps"><span>1</span><p>Ouvrez cette page dans <strong>Safari</strong>.</p><span>2</span><p>Touchez <strong>Partager</strong> puis « Sur l’écran d’accueil ».</p><span>3</span><p>Ouvrez l’icône VintBot et revenez ici.</p></div>}
-      {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="bell"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
+      {pushEnabled && <button className="settings-action" onClick={() => void testPush()}><span><Icon name="send"/>Envoyer une notification de test</span><Icon name="chevron"/></button>}
     </section>
     <section className="settings-section"><h2>Ouverture d’une alerte</h2>{settings.isLoading ? <ChoiceCardsSkeleton/> : <div className="choice-cards" role="radiogroup" aria-label="Destination des alertes"><button role="radio" aria-checked={pushDestination === "guardian"} className={pushDestination === "guardian" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "guardian" })}><Icon name="shield"/><strong>Dans l’app</strong><span>Fiche VintBot avec photos et détails</span></button><button role="radio" aria-checked={pushDestination === "vinted"} className={pushDestination === "vinted" ? "selected" : ""} onClick={() => updateSettings.mutate({ pushDestination: "vinted" })}><Icon name="external"/><strong>Dans Safari</strong><span>Ouvrir directement l’annonce Vinted</span></button></div>}</section>
     <section className="settings-section"><h2>Santé du service</h2>{status.isLoading ? <StatusSkeleton/> : <><div className="status-grid"><StatusMetric label="Provider" value={status.data?.provider.ok ? "Opérationnel" : "Dégradé"} good={status.data?.provider.ok}/><StatusMetric label="Radars actifs" value={String(status.data?.activeSearches ?? "—")}/><StatusMetric label="Latence p50" value={status.data?.latencyP50Ms ? `${status.data.latencyP50Ms} ms` : "—"}/><StatusMetric label="File push" value={String(status.data?.outboxPending ?? "—")} good={status.data?.outboxPending === 0}/></div><p className="status-note"><span className="status-dot on"/>Dernier passage {status.data?.lastTickAt ? relativeDate(status.data.lastTickAt) : "en attente"} · cycle {config.pollIntervalSeconds}s</p></>}</section>
@@ -1017,7 +1049,7 @@ function BottomNav() {
   const [sliderPosition, setSliderPosition] = useState(activeIndex * 100);
   const position = useRef(activeIndex * 100);
   const spring = useRef<(() => void) | null>(null);
-  const gesture = useRef({ pointerId: -1, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
+  const gesture = useRef({ pointerId: -1, startX: 0, lastX: 0, lastTime: 0, velocity: 0, dragging: false });
   const suppressClick = useRef(false);
   const locallySelected = useRef<number | null>(null);
 
@@ -1047,36 +1079,34 @@ function BottomNav() {
   }, [activeIndex]);
   useEffect(() => () => spring.current?.(), []);
 
-  const positionSliderUnderPointer = (nav: HTMLElement, clientX: number) => {
-    const slider = nav.querySelector<HTMLElement>(".bottom-nav-slider");
-    if (!slider) return null;
-    const navBounds = nav.getBoundingClientRect();
-    const sliderWidth = Math.max(1, slider.getBoundingClientRect().width);
-    const sliderOffset = Number.parseFloat(window.getComputedStyle(slider).left) || 0;
-    // The slider is translated by percentages of its own width: map its centre directly to the finger.
-    const raw = (clientX - navBounds.left - sliderOffset - sliderWidth / 2) / sliderWidth * 100;
-    const bounded = raw < 0 ? rubberband(raw, 100) : raw > 200 ? 200 + rubberband(raw - 200, 100) : raw;
-    updateSlider(bounded);
-    return sliderWidth;
-  };
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     spring.current?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     const now = performance.now();
-    gesture.current = { pointerId: event.pointerId, lastX: event.clientX, lastTime: now, velocity: 0, dragging: true };
-    positionSliderUnderPointer(event.currentTarget, event.clientX);
+    gesture.current = { pointerId: event.pointerId, startX: event.clientX, lastX: event.clientX, lastTime: now, velocity: 0, dragging: false };
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const current = gesture.current;
     if (current.pointerId !== event.pointerId) return;
-    const sliderWidth = positionSliderUnderPointer(event.currentTarget, event.clientX);
-    if (sliderWidth === null) return;
+    const delta = event.clientX - current.startX;
+    if (!current.dragging && Math.abs(delta) < 8) return;
+    const nav = event.currentTarget.closest<HTMLElement>(".bottom-nav");
+    const slider = nav?.querySelector<HTMLElement>(".bottom-nav-slider");
+    if (!nav || !slider) return;
+    current.dragging = true;
+    const navBounds = nav.getBoundingClientRect();
+    const sliderWidth = Math.max(1, slider.getBoundingClientRect().width);
+    const sliderOffset = Number.parseFloat(window.getComputedStyle(slider).left) || 0;
+    // The slider is translated by percentages of its own width: map its centre directly to the finger.
+    const raw = (event.clientX - navBounds.left - sliderOffset - sliderWidth / 2) / sliderWidth * 100;
+    const bounded = raw < 0 ? rubberband(raw, 100) : raw > 200 ? 200 + rubberband(raw - 200, 100) : raw;
     const now = performance.now();
     const elapsed = Math.max(1, now - current.lastTime);
     current.velocity = (event.clientX - current.lastX) / elapsed * 1000 / sliderWidth * 100;
     current.lastX = event.clientX;
     current.lastTime = now;
+    updateSlider(bounded);
   };
   const finishGesture = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
     const current = gesture.current;
@@ -1089,15 +1119,15 @@ function BottomNav() {
     selectIndex(Math.round(Math.max(0, Math.min(200, endpoint)) / 100), current.velocity);
   };
 
-  return <nav className="bottom-nav" aria-label="Navigation principale" style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}
-    onPointerDown={onPointerDown}
-    onPointerMove={onPointerMove}
-    onPointerUp={finishGesture}
-    onPointerCancel={(event) => finishGesture(event, true)}>
+  return <nav className="bottom-nav" aria-label="Navigation principale" style={{ "--nav-slider-position": `${sliderPosition}%` } as React.CSSProperties}>
     <span className="bottom-nav-slider" aria-hidden/>
     {tabs.map((item, index) => {
       const isActive = tab === item.id;
       return <button key={item.id} className={isActive ? "active" : ""} aria-current={isActive ? "page" : undefined}
+        onPointerDown={isActive ? onPointerDown : undefined}
+        onPointerMove={isActive ? onPointerMove : undefined}
+        onPointerUp={isActive ? finishGesture : undefined}
+        onPointerCancel={isActive ? (event) => finishGesture(event, true) : undefined}
         onClick={(event) => { if (suppressClick.current) { event.preventDefault(); return; } selectIndex(index); }}><Icon name={item.icon}/><span>{item.label}</span></button>;
     })}
   </nav>;
@@ -1131,6 +1161,19 @@ function BackToTop({ scrollContainer }: { scrollContainer: RefObject<HTMLElement
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
   const contentRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (tab !== "feed") return;
+    const content = contentRef.current;
+    const state = typeof window.history.state === "object" && window.history.state !== null
+      ? window.history.state as Record<string, unknown>
+      : {};
+    const savedScrollTop = Number(state.feedScrollTop);
+    if (!content || !Number.isFinite(savedScrollTop) || savedScrollTop <= 0) return;
+    const restore = () => { content.scrollTop = savedScrollTop; };
+    restore();
+    const frame = window.requestAnimationFrame(restore);
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab]);
   return <div className={`app-shell tab-${tab}`}><main ref={contentRef} className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop scrollContainer={contentRef}/>} {tab === "searches" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
