@@ -203,7 +203,7 @@ export class SupabaseRepository implements Repository {
         current.isNew = current.isNew || row.is_new;
       } else {
         byItem.set(row.item_id, {
-          ...item, id: itemRow.id, firstSeenAt: row.first_seen_at,
+          ...item, id: itemRow.id, firstSeenAt: item.firstSeenAt,
           isRead: row.is_read, isNew: row.is_new,
           searches: [{ id: searchRow.id, name: searchRow.name, color: searchRow.color }]
         });

@@ -43,12 +43,21 @@ function formatPrice(price: number, currency = "EUR") {
   return new Intl.NumberFormat("fr-FR", { style: "currency", currency, maximumFractionDigits: 0 }).format(price);
 }
 
-function relativeDate(iso: string) {
-  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+function relativeDate(iso: string, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
   if (seconds < 60) return "à l’instant";
   if (seconds < 3600) return `il y a ${Math.floor(seconds / 60)} min`;
   if (seconds < 86_400) return `il y a ${Math.floor(seconds / 3600)} h`;
   return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(iso));
+}
+
+function useRelativeTimeClock() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
+  return now;
 }
 
 function conditionLabel(condition?: string) {
@@ -181,22 +190,59 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
   const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set());
   const ref = useRef<HTMLDivElement>(null);
-  const gesture = useRef({ x: 0, y: 0, isHorizontal: false, suppressClick: false });
+  const gesture = useRef<{
+    pointerId: number | null;
+    pointerType: string;
+    x: number;
+    y: number;
+    scrollLeft: number;
+    axis: "undecided" | "horizontal" | "vertical";
+    moved: boolean;
+    suppressClick: boolean;
+  }>({ pointerId: null, pointerType: "", x: 0, y: 0, scrollLeft: 0, axis: "undecided", moved: false, suppressClick: false });
   const images = item.images.filter((image) => Boolean(image.url) && !failedImages.has(image.url));
   const onScroll = () => {
     const element = ref.current;
     if (element) setIndex(Math.round(element.scrollLeft / Math.max(1, element.clientWidth)));
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    gesture.current = { x: event.clientX, y: event.clientY, isHorizontal: false, suppressClick: false };
+    gesture.current = {
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      x: event.clientX,
+      y: event.clientY,
+      scrollLeft: event.currentTarget.scrollLeft,
+      axis: "undecided",
+      moved: false,
+      suppressClick: false
+    };
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const deltaX = Math.abs(event.clientX - gesture.current.x);
-    const deltaY = Math.abs(event.clientY - gesture.current.y);
-    if (deltaX > 8 && deltaX > deltaY) gesture.current.isHorizontal = true;
+    const current = gesture.current;
+    if (current.pointerId !== event.pointerId) return;
+    const offsetX = event.clientX - current.x;
+    const offsetY = event.clientY - current.y;
+    const deltaX = Math.abs(offsetX);
+    const deltaY = Math.abs(offsetY);
+    if (Math.max(deltaX, deltaY) > 5) current.moved = true;
+    if (current.axis === "undecided" && Math.max(deltaX, deltaY) > 8) {
+      current.axis = deltaX > deltaY ? "horizontal" : "vertical";
+    }
+    if (current.axis !== "horizontal" || current.pointerType === "touch") return;
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    event.preventDefault();
+    event.currentTarget.scrollLeft = current.scrollLeft - offsetX;
   };
-  const finishGesture = () => {
-    if (gesture.current.isHorizontal) gesture.current.suppressClick = true;
+  const finishGesture = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = gesture.current;
+    if (current.pointerId !== event.pointerId) return;
+    current.suppressClick = current.moved;
+    current.pointerId = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   };
   const preventOpenAfterSwipe = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!gesture.current.suppressClick) return;
@@ -206,14 +252,14 @@ function ImageCarousel({ item, large = false }: { item: FeedItem; large?: boolea
   };
   return <div className={`carousel-wrap ${large ? "large" : ""} ${images.length && !loadedImages.has(images[0]!.url) ? "is-loading" : ""}`}>
     <div className="carousel" ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={finishGesture} onPointerCancel={finishGesture} onClickCapture={preventOpenAfterSwipe} role="group" aria-label={images.length > 1 ? `Photos de l’annonce, ${images.length} images` : "Photo de l’annonce"}>
-      {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} fetchPriority={imageIndex === 0 ? "high" : "auto"} decoding="async" referrerPolicy="no-referrer" onLoad={() => setLoadedImages((current) => new Set(current).add(image.url))} onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
+      {images.length ? images.map((image, imageIndex) => <img key={`${image.url}-${imageIndex}`} src={image.url} alt={image.alt ?? item.title} loading={imageIndex ? "lazy" : "eager"} fetchPriority={imageIndex === 0 ? "high" : "auto"} decoding="async" draggable={false} referrerPolicy="no-referrer" onLoad={() => setLoadedImages((current) => new Set(current).add(image.url))} onError={() => setFailedImages((current) => new Set(current).add(image.url))} />)
         : <div className="image-fallback"><Icon name="shield" size={42}/></div>}
     </div>
     {images.length > 1 && <div className="carousel-dots">{images.map((_, dot) => <span key={dot} className={dot === index ? "active" : ""}/>)}</div>}
   </div>;
 }
 
-function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string) => void }) {
+function FeedCard({ item, navigate, now }: { item: FeedItem; navigate: (path: string) => void; now: number }) {
   const queryClient = useQueryClient();
   const markRead = useMutation({
     mutationFn: (read: boolean) => apiFetch(`/api/items/${item.id}/read`, { method: "POST", ...jsonBody({ read }) }),
@@ -229,7 +275,7 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
   };
   return <article className={`feed-card ${item.isRead ? "read" : ""}`}>
     <div className="feed-card-open" role="button" tabIndex={0} onClick={openItem} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openItem(); } }} aria-label={`Ouvrir l’annonce ${item.title}`}>
-      <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.publishedAt)}</span></div></div>
+      <div className="card-visual"><ImageCarousel item={item}/><div className="card-meta"><div className="search-tags">{item.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><span>{relativeDate(item.firstSeenAt, now)}</span></div></div>
       <div className="card-content">
         <div className="card-title"><span>{item.title}</span><Icon name="chevron" size={20}/></div>
         <div className="item-details"><strong>{formatPrice(item.price, item.currency)}</strong><span>{[item.brand, item.size, item.condition && conditionLabel(item.condition)].filter(Boolean).join(" · ")}</span></div>
@@ -242,6 +288,7 @@ function FeedCard({ item, navigate }: { item: FeedItem; navigate: (path: string)
 function FeedPage({ navigate }: { navigate: (path: string) => void }) {
   const { searchFilter, setSearchFilter } = useUiStore();
   const searchFilterRef = useRef<HTMLSelectElement>(null);
+  const now = useRelativeTimeClock();
   useEffect(() => {
     const releaseSelectFocus = (event: PointerEvent) => {
       const select = searchFilterRef.current;
@@ -266,7 +313,7 @@ function FeedPage({ navigate }: { navigate: (path: string) => void }) {
     {feed.isLoading && <CardSkeletons/>}
     {feed.isError && <ErrorState message="Le feed n’a pas pu être actualisé." retry={() => void feed.refetch()}/>} 
     {!feed.isLoading && !feed.isError && !items.length && <EmptyState variant="feed" icon="feed" title="Le radar est calme" text="Les nouvelles annonces apparaîtront ici dès leur détection."/>}
-    <section className="feed-list">{items.map((item) => <FeedCard key={item.id} item={item} navigate={navigate}/>)}</section>
+    <section className="feed-list">{items.map((item) => <FeedCard key={item.id} item={item} navigate={navigate} now={now}/>)}</section>
     {feed.isFetchingNextPage && <CardSkeletons count={1}/>}
     {feed.hasNextPage && !feed.isFetchingNextPage && <button className="load-more" onClick={() => void feed.fetchNextPage()}>Afficher plus</button>}
   </PullToRefresh>;
@@ -319,7 +366,29 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
   const queryClient = useQueryClient();
   const showToast = useUiStore((state) => state.showToast);
   const [linkCopied, setLinkCopied] = useState(false);
-  const update = useMutation({ mutationFn: (input: Partial<SavedSearch>) => apiFetch<SavedSearch>(`/api/searches/${search.id}`, { method: "PATCH", ...jsonBody(input) }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
+  const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
+  const [toggleFeedback, setToggleFeedback] = useState("");
+  const update = useMutation({
+    mutationFn: (enabled: boolean) => apiFetch<SavedSearch>(`/api/searches/${search.id}`, { method: "PATCH", ...jsonBody({ enabled }) }),
+    onMutate: (enabled) => {
+      setPendingEnabled(enabled);
+      const previousSearches = queryClient.getQueryData<SavedSearch[]>(["searches"]);
+      queryClient.setQueryData<SavedSearch[]>(["searches"], (searches) => searches?.map((item) => item.id === search.id ? { ...item, enabled } : item));
+      return { previousSearches };
+    },
+    onSuccess: (updated, enabled) => {
+      queryClient.setQueryData<SavedSearch[]>(["searches"], (searches) => searches?.map((item) => item.id === search.id ? updated : item));
+      setToggleFeedback(enabled ? "Radar activé" : "Radar en pause");
+      showToast(enabled ? "Radar activé" : "Radar mis en pause");
+      window.setTimeout(() => setToggleFeedback(""), 2_200);
+      void queryClient.invalidateQueries({ queryKey: ["searches"] });
+    },
+    onError: (_error, _enabled, context) => {
+      if (context?.previousSearches) queryClient.setQueryData(["searches"], context.previousSearches);
+      showToast("Impossible de modifier le radar");
+    },
+    onSettled: () => setPendingEnabled(null)
+  });
   const archive = useMutation({ mutationFn: () => apiFetch(`/api/searches/${search.id}`, { method: "DELETE" }), onSuccess: () => { showToast("Recherche archivée"); void queryClient.invalidateQueries({ queryKey: ["searches"] }); } });
   const copyLink = async () => {
     try {
@@ -339,9 +408,12 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
       ? fallback.map((id) => (value as Record<string, unknown>)[id]).filter((label): label is string => typeof label === "string")
       : fallback;
   };
-  const summary = [search.query, categoryLabel, ...labelValues("brandLabels", search.filters.brands), ...labelValues("sizeLabels", search.filters.sizes)].filter(Boolean).slice(0, 4).join(" · ");
-  return <article className={`search-card ${search.enabled ? "active" : "inactive"}`} style={{ "--search-color": search.color } as React.CSSProperties}>
-    <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><label className="switch"><input type="checkbox" checked={search.enabled} disabled={update.isPending} onChange={(event) => update.mutate({ enabled: event.target.checked })}/><span/></label></div>
+  const brandLabels = labelValues("brandLabels", search.filters.brands);
+  const sizeLabels = labelValues("sizeLabels", search.filters.sizes);
+  const summary = [search.query, categoryLabel, brandLabels.length ? brandLabels.join(", ") : undefined, sizeLabels.length ? `Tailles : ${sizeLabels.join(", ")}` : undefined].filter(Boolean).join(" · ");
+  const enabled = pendingEnabled ?? search.enabled;
+  return <article className={`search-card ${enabled ? "active" : "inactive"} ${update.isPending ? "is-updating" : ""}`} style={{ "--search-color": search.color } as React.CSSProperties}>
+    <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><div className="search-toggle"><span className={`toggle-feedback ${toggleFeedback ? "visible" : ""}`} role="status" aria-live="polite">{toggleFeedback}</span><label className={`switch ${update.isPending ? "switch--saving" : ""}`}><input type="checkbox" aria-label={`${enabled ? "Désactiver" : "Activer"} le radar ${search.name}`} checked={enabled} disabled={update.isPending} onChange={(event) => update.mutate(event.target.checked)}/><span/></label></div></div>
       <p>{summary || "Filtres Vinted"}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
       <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => void copyLink()}><Icon name={linkCopied ? "check" : "copy"} size={17}/>{linkCopied ? "Copié !" : "Copier le lien"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
     </div>
@@ -779,14 +851,20 @@ function StatusMetric({ label, value, good }: { label: string; value: string; go
 
 function ItemDetail({ id, navigate }: { id: string; navigate: (path: string) => void }) {
   const queryClient = useQueryClient();
+  const now = useRelativeTimeClock();
   const item = useQuery({ queryKey: ["item", id], queryFn: () => apiFetch<FeedItem>(`/api/items/${id}`) });
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    const frame = window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [id]);
   useEffect(() => {
     if (item.data && !item.data.isRead) void apiFetch(`/api/items/${id}/read`, { method: "POST", ...jsonBody({ read: true }) }).then(() => void queryClient.invalidateQueries({ queryKey: ["feed"] }));
   }, [item.data, id, queryClient]);
   if (item.isLoading) return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => history.back()} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/></div><DetailSkeleton/></main>;
   if (!item.data) return <main className="detail-page"><ErrorState message="Cette annonce n’est plus disponible." retry={() => void item.refetch()}/></main>;
   const data = item.data;
-  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.publishedAt)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{conditionLabel(data.condition)}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
+  return <main className="detail-page"><div className="detail-header"><button className="round-back" onClick={() => { if (history.length > 1) history.back(); else navigate("/"); }} aria-label="Retour"><Icon name="arrow"/></button><BrandMark compact/><a href={data.url} target="_blank" rel="noopener noreferrer" className="round-back" aria-label="Ouvrir sur Vinted"><Icon name="external"/></a></div><ImageCarousel item={data} large/><section className="detail-content"><div className="search-tags">{data.searches.map((search) => <span key={search.id} style={{ "--tag": search.color } as React.CSSProperties}>{search.name}</span>)}</div><div className="detail-title"><div><p>{relativeDate(data.firstSeenAt, now)}</p><h1>{data.title}</h1></div><strong>{formatPrice(data.price, data.currency)}</strong></div><div className="detail-facts"><span><small>Marque</small>{data.brand ?? "—"}</span><span><small>Taille</small>{data.size ?? "—"}</span><span><small>État</small>{conditionLabel(data.condition)}</span><span><small>Vendeur</small>{data.sellerName ?? "—"}</span></div><h2>Description</h2><p className="description">{data.description}</p><a className="primary-button full sticky-cta" href={data.url} target="_blank" rel="noopener noreferrer">Voir l’article sur Vinted <Icon name="external" size={19}/></a></section></main>;
 }
 
 function DetailSkeleton() { return <div className="detail-skeleton" aria-label="Chargement de l’annonce" aria-busy="true"><div className="skeleton image"/><section><i className="skeleton tag"/><i className="skeleton title"/><i className="skeleton price"/><div className="skeleton-facts">{[0, 1, 2, 3].map((id) => <i className="skeleton" key={id}/>)}</div><i className="skeleton description"/><i className="skeleton description short"/></section></div>; }
@@ -888,9 +966,32 @@ function BottomNav() {
   </nav>;
 }
 
+function BackToTop() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    let frame = 0;
+    const updateVisibility = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setVisible(window.scrollY > 480));
+    };
+    updateVisibility();
+    window.addEventListener("scroll", updateVisibility, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", updateVisibility);
+    };
+  }, []);
+  if (!visible) return null;
+  const scrollToTop = () => window.scrollTo({
+    top: 0,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+  });
+  return <button type="button" className="back-to-top" onClick={scrollToTop} aria-label="Remonter en haut du feed"><Icon name="arrow" size={22}/></button>;
+}
+
 function Shell({ navigate }: { navigate: (path: string) => void }) {
   const { tab, openSearchModal } = useUiStore();
-  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
+  return <div className={`app-shell tab-${tab}`}><main className="app-content" key={tab}>{tab === "feed" && <FeedPage navigate={navigate}/>} {tab === "searches" && <SearchesPage/>} {tab === "settings" && <SettingsPage/>}</main>{tab === "feed" && <BackToTop/>}{tab !== "settings" && <button className="floating-add" onClick={() => openSearchModal()} aria-label="Ajouter"><Icon name="plus" size={29}/></button>}<BottomNav/><SearchModal/></div>;
 }
 
 export function App() {
