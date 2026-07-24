@@ -15,6 +15,9 @@ const e2eEnv = {
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
+  // The E2E API intentionally uses one in-memory repository, so projects must
+  // not mutate that shared fixture concurrently.
+  workers: 1,
   use: {
     baseURL: webUrl,
     trace: "on-first-retry"

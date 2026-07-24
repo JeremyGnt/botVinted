@@ -35,8 +35,24 @@ test("affiche le radar et permet de créer une recherche", async ({ page }, test
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Créer l’alerte" }).click();
   await expect(page.getByText(searchName, { exact: true })).toBeVisible();
-  await page.locator(".search-card").filter({ hasText: searchName }).getByRole("button", { name: "Copier le lien" }).click();
+  const createdSearch = page.locator(".search-card").filter({ hasText: searchName });
+  await createdSearch.getByRole("button", { name: `Actions pour ${searchName}` }).click();
+  await createdSearch.getByRole("menuitem", { name: "Copier le lien" }).click();
   await expect(page.getByText("Lien Vinted copié", { exact: true })).toBeVisible();
+
+  await createdSearch.getByRole("button", { name: `Désactiver le radar ${searchName}` }).click();
+  await expect(createdSearch).toBeHidden();
+  await page.getByRole("button", { name: /^Off / }).click();
+  await expect(createdSearch).toBeVisible();
+  await createdSearch.getByRole("button", { name: `Activer le radar ${searchName}` }).click();
+  await expect(createdSearch).toBeHidden();
+  await page.getByRole("button", { name: /^On / }).click();
+  await expect(createdSearch).toBeVisible();
+
+  await createdSearch.getByRole("button", { name: `Actions pour ${searchName}` }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await createdSearch.getByRole("menuitem", { name: "Archiver" }).click();
+  await expect(createdSearch).toBeHidden();
 });
 
 test("permet de swiper les photos dans le feed puis dans le détail", async ({ page }) => {

@@ -1,0 +1,250 @@
+/* Search is now an action-first library: cards, then one clear creation affordance. */
+.tab-searches .floating-add { display: grid; }
+.tab-searches .app-content { padding-top: calc(env(safe-area-inset-top) + 1.25rem); }
+.tab-searches .search-list { margin-top: 0; }
+
+/* Keep the navigation deliberately monochrome; blue is reserved for content state only. */
+.bottom-nav button.active { background: #d1d1d6; color: #1d1d1f; }
+.bottom-nav button.active .icon { stroke-width: 2.1; }
+:root[data-theme="dark"] .bottom-nav button.active { background: #636366; color: #ffffff; }
+
+/* The active surface is a single, draggable element rather than three jumping button fills. */
+.bottom-nav button.active,
+:root[data-theme="dark"] .bottom-nav button.active { background: transparent; }
+.bottom-nav-slider { background: #d1d1d6; }
+:root[data-theme="dark"] .bottom-nav-slider { background: #636366; }
+
+@media (min-width: 76rem) {
+  .bottom-nav-slider {
+    top: .45rem;
+    bottom: auto;
+    left: .45rem;
+    width: calc(100% - .9rem);
+    height: 3.5rem;
+    transform: translate3d(0, var(--nav-slider-position), 0);
+  }
+}
+
+/* Listing cards keep their normal surface on hover. */
+.feed-card:hover, .feed-card:focus-within {
+  opacity: 1;
+  filter: none;
+  background: var(--surface);
+}
+.feed-card-open:hover .card-visual,
+.feed-card-open:focus-visible .card-visual,
+.feed-card-open:active .card-visual {
+  opacity: 1;
+  filter: none;
+}
+
+/* On a white interface, the photo actions stay visible without reading as black blocks. */
+:root[data-theme="light"] .detail-header .round-back {
+  background: rgba(91, 91, 96, .84);
+  color: #fff;
+}
+:root[data-theme="dark"] .detail-header .round-back {
+  background: rgba(28, 28, 30, .88);
+  color: #fff;
+}
+
+/* A short press compresses the search switch before the state changes. */
+.switch > span {
+  transition: background-color 160ms ease, transform 110ms ease, box-shadow 160ms ease;
+}
+.switch:active > span {
+  transform: scale(.9);
+}
+.switch:active > span::after {
+  box-shadow: 0 .08rem .25rem rgba(0,0,0,.22);
+}
+.switch input:focus-visible + span {
+  outline: .18rem solid color-mix(in srgb, var(--text) 42%, transparent);
+  outline-offset: .14rem;
+}
+
+/* Empty views share one visual anchor, so their message never jumps between tabs. */
+.tab-searches .app-content {
+  padding-top: calc(env(safe-area-inset-top) + 1.5rem);
+}
+@media (min-width: 43rem) {
+  .tab-searches .app-content { padding-top: 2.4rem; }
+}
+.empty-state {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  min-height: min(28rem, calc(100dvh - 16rem));
+  padding: 3.3rem 1.5rem 2rem;
+  text-align: center;
+}
+.empty-state--searches { margin-top: 4.45rem; }
+.empty-state > .empty-state-icon {
+  position: relative;
+  width: 4.5rem;
+  height: 4.5rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--separator);
+  border-radius: 1.45rem;
+  background: var(--surface);
+  color: var(--secondary);
+  box-shadow: var(--shadow-small);
+}
+.empty-state h2 {
+  margin: 1.15rem 0 0;
+  color: var(--text);
+  font-size: 1.28rem;
+  line-height: 1.18;
+  letter-spacing: -.025em;
+}
+.empty-state .empty-state-copy {
+  max-width: 20rem;
+  margin: .55rem 0 0;
+  color: var(--secondary);
+  font-size: .84rem;
+  line-height: 1.5;
+}
+@media (max-width: 28rem) {
+  .empty-state { padding-top: 2.75rem; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .empty-state > .empty-state-icon { background: var(--surface-raised); }
+}
+
+/* VintBot's mark stays deliberately monochrome in every theme. */
+.brand-glyph, .app-footer-mark { border-color: #e5e5e5; background: #fff; color: #000; }
+
+/* Blue controls stay crisp: no luminous halo or spreading shadow. */
+.floating-add { color: #fff; box-shadow: 0 .55rem 1.35rem rgba(0, 0, 0, .17); }
+.feed-search-filter:focus-within { box-shadow: 0 .25rem .9rem rgba(0,0,0,.05); }
+.feed-search-filter, .feed-search-filter select { -webkit-tap-highlight-color: transparent; }
+.search-modal input:focus, .search-modal select:focus, .auth-card input:focus { box-shadow: inset 0 0 0 .12rem var(--accent); }
+
+/* Selection stays legible without turning the entire alert destination into a bright tile. */
+.choice-cards button.selected {
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--separator));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--secondary);
+  box-shadow: none;
+}
+.choice-cards button.selected strong { color: var(--text); }
+.choice-cards button.selected .icon { color: var(--accent-strong); }
+
+/* Keep the dark navigation chrome free of an exterior rim. */
+:root[data-theme="dark"] .bottom-nav {
+  border-color: transparent;
+  box-shadow: 0 .75rem 2.4rem rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.07);
+}
+
+/* The service-health grid uses one continuous separator, never per-cell edges. */
+.status-grid {
+  gap: 1px;
+  padding: 1px;
+  border: 0;
+  border-radius: 1.15rem;
+  background: var(--separator);
+  box-shadow: none;
+}
+.status-grid > div {
+  border: 0;
+  background: var(--surface-raised);
+}
+
+/* Radar cards: colour identifies the search without becoming a decorative stripe. */
+.search-card {
+  overflow: visible;
+  border: 1px solid var(--separator);
+  border-radius: 1.5rem;
+  background: var(--surface);
+  box-shadow: 0 .45rem 1.35rem rgba(0, 0, 0, .055);
+  transition: box-shadow 180ms ease, opacity 180ms ease;
+}
+.search-card.active { border-color: var(--separator); }
+.search-card.inactive { opacity: .62; }
+.search-card-main { padding: 1.05rem 1.1rem 1rem; }
+.search-card-top { align-items: center; }
+.search-card-top > div { gap: .6rem; }
+.search-color {
+  width: .65rem;
+  height: .65rem;
+  flex: 0 0 .65rem;
+  border: 1px solid rgba(0, 0, 0, .12);
+  border-radius: 50%;
+  background: var(--search-color) !important;
+}
+.search-card-main > p {
+  margin: .45rem 0 .8rem;
+  color: var(--secondary);
+  font-size: .82rem;
+  line-height: 1.35;
+}
+.search-health {
+  min-height: 2.25rem;
+  align-items: center;
+  padding: .6rem 0 0;
+  border-top: 1px solid var(--separator);
+  color: var(--tertiary);
+  font-size: .7rem;
+}
+.search-health > span:first-child { gap: .38rem; }
+.search-health .warning { color: #d77217; font-weight: 650; }
+.search-actions {
+  gap: .45rem;
+  margin-top: .75rem;
+}
+.search-actions button {
+  min-height: 2.45rem;
+  padding: .45rem .75rem;
+  border-radius: .75rem;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: .75rem;
+  font-weight: 650;
+}
+.search-actions button.danger {
+  margin-left: auto;
+  min-width: 2.45rem;
+  padding: .45rem;
+  background: color-mix(in srgb, #ff3b30 10%, var(--surface-muted));
+  color: #d72d24;
+}
+.search-card:focus-within { box-shadow: 0 .55rem 1.5rem rgba(0, 0, 0, .09); }
+:root[data-theme="dark"] .search-color { border-color: rgba(255,255,255,.2); }
+
+/* The selected theme is confirmed with a checkmark, without a blue side bar. */
+.theme-options button.selected { background: var(--surface-muted); box-shadow: none; }
+.theme-preview.system { background: linear-gradient(135deg, #fff 50%, #050505 50%); color: #6e6e73; }
+
+/* Loading placeholders mirror the space that loaded content will occupy. */
+.filter-skeleton { display: grid; gap: .8rem; }
+.filter-skeleton > .skeleton, .filter-skeleton > div { min-height: 1rem; }
+.filter-skeleton > div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.filter-skeleton i { display: block; width: 4.5rem; height: 2.35rem; border-radius: 999px; }
+.filter-skeleton i:nth-child(2) { width: 6rem; }
+.filter-skeleton i:nth-child(3) { width: 3.5rem; }
+.filter-skeleton .short { width: 38%; }
+
+.setting-card-skeleton { display: grid; grid-template-columns: 2.45rem minmax(0, 1fr) 4.5rem; }
+.setting-card-skeleton > .skeleton:first-child { width: 2.45rem; height: 2.45rem; border-radius: .72rem; }
+.setting-card-skeleton > div { display: grid; align-content: center; gap: .42rem; }
+.setting-card-skeleton > div .skeleton { display: block; width: 72%; height: .72rem; border-radius: 999px; }
+.setting-card-skeleton > div .skeleton.short { width: 48%; }
+.setting-card-skeleton > .skeleton.action { justify-self: end; width: 4.5rem; height: 2.5rem; border-radius: .75rem; }
+.choice-card-skeleton { min-height: 7.35rem; border-radius: 1.1rem; background: var(--surface-muted); }
+.status-skeleton > div { min-height: 4.25rem; display: grid; align-content: center; gap: .45rem; }
+.status-skeleton i { display: block; width: 70%; height: .62rem; border-radius: 999px; }
+.status-skeleton i.short { width: 48%; height: .82rem; }
+
+.detail-skeleton > .skeleton.image { width: min(100%, var(--content-width)); height: min(68dvh, 42rem); margin: calc(-1 * (env(safe-area-inset-top) + .5rem)) auto 0; }
+.detail-skeleton > section { position: relative; width: min(calc(100% - 1.5rem), calc(var(--content-width) - 1.5rem)); display: grid; gap: .85rem; margin: -1.5rem auto 0; padding: 1.45rem 1.15rem 3rem; border-radius: 1.7rem 1.7rem 0 0; background: var(--surface); }
+.detail-skeleton i { display: block; border-radius: 999px; }
+.detail-skeleton .tag { width: 5rem; height: 1.3rem; }
+.detail-skeleton .title { width: 72%; height: 1.8rem; }
+.detail-skeleton .price { width: 30%; height: 1.35rem; }
+.skeleton-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; overflow: hidden; border-radius: 1rem; background: var(--separator); }
+.skeleton-facts .skeleton { height: 4.25rem; border-radius: 0; background: var(--surface-muted); }
+.detail-skeleton .description { width: 100%; height: .85rem; }
+.detail-skeleton .description.short { width: 68%; }
+

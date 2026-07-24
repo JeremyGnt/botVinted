@@ -185,15 +185,25 @@ Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP,
 ## Structure
 
 ```text
-apps/web/                 PWA React, manifest, service worker et interface iPhone
+apps/web/src/app/         Routage et composition du shell React
+apps/web/src/components/  Composants UI partagés (navigation, carrousel, feedback)
+apps/web/src/features/    Écrans métier isolés : feed, recherches, articles, réglages
+apps/web/src/lib/         Formatage et primitives d’animation sans dépendance métier
+apps/web/src/styles/      Couches CSS ordonnées ; styles.css reste le point d’entrée
 apps/server/              API Elysia, repositories, worker et Web Push
 packages/contracts/       Types et validations partagés
-packages/catalog-provider/Contrat provider, matching et provider Vinted
+packages/catalog-provider/ Contrat, filtres, matching, parsing et provider Vinted
 supabase/migrations/      Schéma, index, RLS, Realtime et fonctions de claim
 assets/                   Source vectorielle originale de l’icône
 scripts/                  Assets Apple, VAPID et création du propriétaire
 e2e/                      Parcours Playwright
 ```
+
+Les fichiers d’entrée (`App.tsx`, `styles.css` et
+`packages/catalog-provider/src/index.ts`) ne contiennent que la composition et
+les exports publics. Les implémentations restent rangées par responsabilité afin
+qu’une modification d’écran, de style ou de collecte ne fasse pas grossir un
+fichier central.
 
 ## Validation sur appareil réel
 
