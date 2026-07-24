@@ -1800,7 +1800,7 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
 .search-card {
   overflow: visible;
   border: 1px solid var(--separator);
-  border-radius: 1.25rem;
+  border-radius: 1.5rem;
   background: var(--surface);
   box-shadow: 0 .45rem 1.35rem rgba(0, 0, 0, .055);
   transition: box-shadow 180ms ease, opacity 180ms ease;
@@ -3132,5 +3132,5 @@ button:not(:disabled):active:not(.feed-card-open) { transform: scale(.97); }
   color: #74747a;
 }
 :root[data-theme="dark"] .feed-search-filter select {
-  color: #d1d1d6;
+  color: #c7c7cc;
 }
