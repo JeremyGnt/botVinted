@@ -168,11 +168,6 @@ export function SearchesPage() {
   const visibleSearches = view === "on" ? activeSearches : inactiveSearches;
   return <section className="searches-page">
     <header className="searches-page-header">
-      <div>
-        <p className="eyebrow">Vos alertes</p>
-        <h1>Recherches</h1>
-        <p>{activeSearches.length} {activeSearches.length > 1 ? "alertes actives" : "alerte active"}</p>
-      </div>
       <div className="search-view-toggle" aria-label="Afficher les recherches" role="group">
         <button type="button" className={view === "on" ? "active" : ""} aria-pressed={view === "on"} onClick={() => setView("on")}>On <span>{activeSearches.length}</span></button>
         <button type="button" className={view === "off" ? "active" : ""} aria-pressed={view === "off"} onClick={() => setView("off")}>Off <span>{inactiveSearches.length}</span></button>
