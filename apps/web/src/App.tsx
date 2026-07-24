@@ -534,12 +534,45 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
   };
   const brandLabels = labelValues("brandLabels", search.filters.brands);
   const sizeLabels = labelValues("sizeLabels", search.filters.sizes);
-  const summary = [search.query, categoryLabel, brandLabels.length ? brandLabels.join(", ") : undefined, sizeLabels.length ? `Tailles : ${sizeLabels.join(", ")}` : undefined].filter(Boolean).join(" · ");
+  const priceLabel = search.filters.minPrice !== undefined && search.filters.maxPrice !== undefined
+    ? `${formatPrice(search.filters.minPrice, search.filters.currency)} – ${formatPrice(search.filters.maxPrice, search.filters.currency)}`
+    : search.filters.minPrice !== undefined
+      ? `Dès ${formatPrice(search.filters.minPrice, search.filters.currency)}`
+      : search.filters.maxPrice !== undefined
+        ? `Jusqu’à ${formatPrice(search.filters.maxPrice, search.filters.currency)}`
+        : undefined;
+  const criteria = [
+    search.query ? `« ${search.query} »` : undefined,
+    categoryLabel,
+    ...brandLabels,
+    ...sizeLabels.map((label) => `Taille ${label}`),
+    priceLabel
+  ].filter((criterion): criterion is string => Boolean(criterion));
   const enabled = pendingEnabled ?? search.enabled;
   return <article className={`search-card ${enabled ? "active" : "inactive"}`} style={{ "--search-color": search.color } as React.CSSProperties}>
-    <div className="search-card-main"><div className="search-card-top"><div><span className="search-color" aria-hidden/><strong>{search.name}</strong></div><div className="search-toggle"><label className="switch"><input type="checkbox" aria-label={`${enabled ? "Désactiver" : "Activer"} le radar ${search.name}`} checked={enabled} disabled={update.isPending} onChange={(event) => update.mutate(event.target.checked)}/><span/></label></div></div>
-      <p>{summary || "Filtres Vinted"}</p><div className="search-health"><span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>{search.lastError && <span className="warning">Attention requise</span>}</div>
-      <div className="search-actions"><button onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button><button onClick={() => void copyLink()}><Icon name={linkCopied ? "check" : "copy"} size={17}/>{linkCopied ? "Copié !" : "Copier le lien"}</button><button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button></div>
+    <div className="search-card-main">
+      <div className="search-card-top">
+        <div className="search-card-identity">
+          <span className="search-color" aria-hidden/>
+          <div className="search-card-heading">
+            <span className="search-card-state">{enabled ? "Radar actif" : "Radar en pause"}</span>
+            <strong>{search.name}</strong>
+          </div>
+        </div>
+        <div className="search-toggle"><label className="switch"><input type="checkbox" aria-label={`${enabled ? "Désactiver" : "Activer"} le radar ${search.name}`} checked={enabled} disabled={update.isPending} onChange={(event) => update.mutate(event.target.checked)}/><span/></label></div>
+      </div>
+      <div className={`search-criteria ${criteria.length ? "" : "empty"}`} aria-label={criteria.length ? "Filtres de la recherche" : "Aucun filtre spécifique"}>
+        {criteria.length ? criteria.map((criterion, index) => <span key={`${criterion}-${index}`}>{criterion}</span>) : <span>Filtres Vinted</span>}
+      </div>
+      <div className="search-health">
+        <span><Icon name="refresh" size={15}/>{search.lastPolledAt ? `Vérifiée ${relativeDate(search.lastPolledAt)}` : "Initialisation…"}</span>
+        {search.lastError && <span className="warning">Attention requise</span>}
+      </div>
+      <div className="search-actions">
+        <button className="search-edit-action" onClick={onEdit}><Icon name="edit" size={17}/>Modifier</button>
+        <button className="search-copy-action" onClick={() => void copyLink()}><Icon name={linkCopied ? "check" : "copy"} size={17}/>{linkCopied ? "Copié !" : "Copier le lien"}</button>
+        <button className="danger" aria-label={`Archiver ${search.name}`} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={17}/></button>
+      </div>
     </div>
   </article>;
 }
