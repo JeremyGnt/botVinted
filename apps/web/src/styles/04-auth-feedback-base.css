@@ -18,9 +18,9 @@
 .auth-copy h1 { margin: 0.3rem 0 0.65rem; font-size: 1.95rem; line-height: 1.04; letter-spacing: -0.035em; }
 .auth-copy p:not(.eyebrow) { margin: 0; color: var(--secondary); font-size: 0.8125rem; line-height: 1.55; }
 .auth-card form { display: grid; gap: 0.9rem; }
-.access-code-field { position: relative; }
-.access-code-field input { padding-right: 5.2rem; letter-spacing: 0.05em; font-variant-numeric: tabular-nums; }
-.access-code-field button { position: absolute; top: 0.32rem; right: 0.32rem; min-height: 2.5rem; padding: 0 0.75rem; border: 0; border-radius: 0.75rem; background: var(--surface-muted); color: var(--secondary); font-size: 0.6875rem; font-weight: 750; }
+.password-field { position: relative; }
+.password-field input { padding-right: 5.2rem; letter-spacing: 0.05em; font-variant-numeric: tabular-nums; }
+.password-field button { position: absolute; top: 0.32rem; right: 0.32rem; min-height: 2.5rem; padding: 0 0.75rem; border: 0; border-radius: 0.75rem; background: var(--surface-muted); color: var(--secondary); font-size: 0.6875rem; font-weight: 750; }
 .privacy-note { margin: 1rem 0 0; color: var(--tertiary); text-align: center; font-size: 0.625rem; line-height: 1.45; letter-spacing: 0.012em; }
 .splash-loader { align-content: center; gap: 1.8rem; }
 .loader { width: 1.5rem; height: 1.5rem; display: block; margin: auto; border: 0.18rem solid var(--surface-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
@@ -155,4 +155,3 @@
   .bottom-nav, .search-modal, .auth-card, .update-prompt, .feed-card, .search-card, .setting-card { border: 2px solid var(--text); }
   .secondary, .app-header p:not(.eyebrow), .description { color: var(--text); }
 }
-

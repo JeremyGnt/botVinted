@@ -23,8 +23,7 @@ import {
   clearAccountSessionCookie,
   createAccountSessionToken,
   hashAccountSessionToken,
-  readCookie,
-  verifyAdminAccessCode
+  readCookie
 } from "./account-session";
 import { loadConfig, type AppConfig } from "./config";
 import { logger } from "./logger";
@@ -64,7 +63,7 @@ const settingsSchema = z.object({
 });
 
 const emailSchema = z.string().trim().email().max(254).transform((value) => value.toLocaleLowerCase());
-const passwordSchema = z.string().min(10).max(128);
+const passwordSchema = z.string().min(8).max(128);
 const accountLoginSchema = z.object({ email: emailSchema, password: passwordSchema });
 const accountRegistrationSchema = accountLoginSchema.extend({
   passwordConfirmation: passwordSchema
@@ -72,11 +71,6 @@ const accountRegistrationSchema = accountLoginSchema.extend({
   message: "Les mots de passe ne correspondent pas",
   path: ["passwordConfirmation"]
 });
-const sessionLoginSchema = z.union([
-  accountLoginSchema,
-  z.object({ code: z.string().min(12).max(128) })
-]);
-
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) throw new HttpError(400, "VALIDATION_ERROR", "Les données envoyées sont invalides", result.error.flatten());
@@ -97,7 +91,6 @@ function buildAccountAuth(config: AppConfig): AccountAuth {
 
 function validateProductionAccess(config: AppConfig): void {
   if (!z.string().uuid().safeParse(config.ownerId).success) throw new Error("OWNER_ID doit contenir l’identifiant UUID de l’administrateur");
-  if (!/^[a-f0-9]{64}$/i.test(config.ownerAccessCodeHash)) throw new Error("OWNER_ACCESS_CODE_HASH doit être un SHA-256 hexadécimal");
 }
 
 export function createApp(dependencies: AppDependencies = {}) {
@@ -202,22 +195,13 @@ export function createApp(dependencies: AppDependencies = {}) {
     })
     .post("/api/auth/session", async ({ request, body, set }) => {
       rateLimit(request, "account-login", 8, 15 * 60_000);
-      const input = parse(sessionLoginSchema, body);
+      const input = parse(accountLoginSchema, body);
       let account: Account;
-      if ("code" in input) {
-        if (!verifyAdminAccessCode(input.code, config.ownerAccessCodeHash)) {
-          throw new HttpError(401, "INVALID_ACCESS_CODE", "Code administrateur incorrect");
-        }
-        const admin = await repository.getAccount(config.ownerId);
-        if (!admin?.isAdmin) throw new HttpError(503, "ADMIN_ACCOUNT_MISSING", "Le compte administrateur n’est pas configuré");
-        account = admin;
-      } else {
-        try {
-          const identity = await accountAuth.signIn(input.email, input.password);
-          account = await repository.ensureAccount(identity.id, identity.email);
-        } catch (error) {
-          throw accountAuthHttpError(error);
-        }
+      try {
+        const identity = await accountAuth.signIn(input.email, input.password);
+        account = await repository.ensureAccount(identity.id, identity.email);
+      } catch (error) {
+        throw accountAuthHttpError(error);
       }
       await startAccountSession(account, set);
       return { authenticated: true, account };
@@ -275,7 +259,7 @@ export function createApp(dependencies: AppDependencies = {}) {
       return updated;
     })
     .delete("/api/searches/:id", async ({ request, params, set }) => {
-      if (!await repository.archiveSearch((await requireAccount(request)).id, params.id)) throw new HttpError(404, "SEARCH_NOT_FOUND", "Recherche introuvable");
+      if (!await repository.deleteSearch((await requireAccount(request)).id, params.id)) throw new HttpError(404, "SEARCH_NOT_FOUND", "Recherche introuvable");
       set.status = 204;
       return null;
     })

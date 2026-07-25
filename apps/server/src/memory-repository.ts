@@ -126,8 +126,13 @@ export class MemoryRepository implements Repository {
     return structuredClone(updated);
   }
 
-  async archiveSearch(ownerId: string, id: string): Promise<boolean> {
-    return Boolean(await this.updateSearch(ownerId, id, { archived: true, enabled: false }));
+  async deleteSearch(ownerId: string, id: string): Promise<boolean> {
+    const search = this.searches.get(id);
+    if (!search || search.ownerId !== ownerId) return false;
+    this.searches.delete(id);
+    this.matches = this.matches.filter((match) => match.searchId !== id);
+    this.pollRecords = this.pollRecords.filter((record) => record.searchId !== id);
+    return true;
   }
 
   async claimDueSearches(limit: number, pollIntervalSeconds: number): Promise<SavedSearch[]> {

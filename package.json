@@ -21,7 +21,6 @@
     "test:e2e": "playwright test",
     "assets": "bun scripts/generate-assets.ts",
     "vapid:generate": "bun scripts/generate-vapid.ts",
-    "access:generate": "bun scripts/generate-access.ts",
     "owner:create": "bun scripts/create-owner.ts",
     "deploy:railway": "powershell -ExecutionPolicy Bypass -File scripts/deploy-railway.ps1",
     "check": "bun run typecheck && bun run test && bun run build"

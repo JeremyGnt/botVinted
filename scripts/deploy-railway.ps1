@@ -34,7 +34,7 @@ $values["SUPABASE_SECRET_KEY"] = $secret
 
 $required = @(
   "NODE_ENV", "PORT", "APP_URL", "SERVER_URL", "OWNER_ID",
-  "OWNER_ACCESS_CODE_HASH", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY",
+  "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY",
   "VAPID_SUBJECT", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "CATALOG_PROVIDER",
   "VINTED_AUTHORIZATION_CONFIRMED", "VINTED_HEADLESS", "VINTED_MIN_INTERVAL_SECONDS",
   "VINTED_NAVIGATION_TIMEOUT_SECONDS", "VINTED_MAX_ITEMS", "PROVIDER_TIMEOUT_SECONDS",
@@ -47,9 +47,6 @@ foreach ($key in $required) {
 
 if ($values["OWNER_ID"] -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
   throw "OWNER_ID doit être un UUID valide."
-}
-if ($values["OWNER_ACCESS_CODE_HASH"] -notmatch '^[0-9a-fA-F]{64}$') {
-  throw "OWNER_ACCESS_CODE_HASH doit être le SHA-256 produit par bun run access:generate."
 }
 
 $arguments = @("variable", "set")

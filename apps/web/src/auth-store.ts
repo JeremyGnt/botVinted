@@ -15,7 +15,6 @@ interface AuthState {
   initialize: (config: PublicConfig) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, passwordConfirmation: string) => Promise<void>;
-  unlockAdmin: (code: string) => Promise<void>;
   clearFeedback: () => void;
   signOut: () => Promise<void>;
 }
@@ -158,17 +157,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
     } catch (error) {
       set({ loading: false, authenticated: false, account: null, error: error instanceof Error ? error.message : "Inscription impossible" });
-    }
-  },
-
-  unlockAdmin: async (code) => {
-    set({ loading: true, error: null, notice: null });
-    try {
-      const result = await authRequest("/api/auth/session", { code });
-      if (!result.authenticated || !result.account) throw new Error("Code administrateur incorrect");
-      await completeSignIn(result.account);
-    } catch (error) {
-      set({ loading: false, authenticated: false, account: null, error: error instanceof Error ? error.message : "Accès impossible" });
     }
   },
 

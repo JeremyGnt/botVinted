@@ -147,8 +147,11 @@ export class SupabaseRepository implements Repository {
     return data ? mapSearch(data) : null;
   }
 
-  async archiveSearch(ownerId: string, id: string): Promise<boolean> {
-    return Boolean(await this.updateSearch(ownerId, id, { archived: true, enabled: false }));
+  async deleteSearch(ownerId: string, id: string): Promise<boolean> {
+    const { data, error } = await this.client.from("saved_searches").delete()
+      .eq("owner_id", ownerId).eq("id", id).select("id").maybeSingle();
+    if (error) throw new Error(`deleteSearch: ${error.message}`);
+    return Boolean(data);
   }
 
   async claimDueSearches(limit: number, pollIntervalSeconds: number): Promise<SavedSearch[]> {
@@ -224,9 +227,11 @@ export class SupabaseRepository implements Repository {
   }
 
   async getFeed(ownerId: string, options: { range: string; searchId?: string; cursor?: string; limit: number }): Promise<FeedPage> {
+    // Both a legacy single-column FK and the account-safe composite FK exist.
+    // PostgREST therefore requires the relationship hint to avoid an ambiguous embed.
     let query = this.client.from("search_matches").select(`
       item_id, first_seen_at, is_new, is_read,
-      items!inner(*), saved_searches!inner(*)
+      items!inner(*), saved_searches!search_matches_search_owner_fkey!inner(*)
     `).eq("owner_id", ownerId).eq("is_baseline", false).eq("saved_searches.archived", false).order("first_seen_at", { ascending: false }).limit(Math.min(200, options.limit * 4));
     if (options.searchId) query = query.eq("search_id", options.searchId);
     if (options.cursor) query = query.lt("first_seen_at", options.cursor);

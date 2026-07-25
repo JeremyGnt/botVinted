@@ -2,10 +2,29 @@ import { describe, expect, it } from "vitest";
 import type { CatalogProvider } from "@pga/catalog-provider";
 import type { CatalogItem, SavedSearch } from "@pga/contracts";
 import { MemoryAccountAuth } from "./account-auth";
-import { hashAdminAccessCode } from "./account-session";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { MemoryRepository } from "./memory-repository";
+
+const ADMIN_ID = "1f64ef77-8f92-4a7c-a89c-bf8024b26d60";
+const ADMIN_EMAIL = "admin@vintbot.test";
+const ADMIN_PASSWORD = "Admin1234.";
+
+function adminAccountAuth() {
+  return new MemoryAccountAuth([
+    { id: ADMIN_ID, email: ADMIN_EMAIL, password: ADMIN_PASSWORD }
+  ]);
+}
+
+async function signInAdmin(app: ReturnType<typeof createApp>["app"], origin: string): Promise<string> {
+  const response = await app.handle(new Request(`${origin}/api/auth/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD })
+  }));
+  expect(response.status).toBe(200);
+  return response.headers.get("set-cookie")!.split(";")[0]!;
+}
 
 class TestCatalogProvider implements CatalogProvider {
   readonly name = "test";
@@ -40,10 +59,15 @@ class GalleryCatalogProvider extends TestCatalogProvider {
 function testApp() {
   const config = {
     ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
-    ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-    ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+    ownerId: ADMIN_ID
   };
-  return createApp({ config, repository: new MemoryRepository(config.ownerId), provider: new TestCatalogProvider(), startWorker: false });
+  return createApp({
+    config,
+    repository: new MemoryRepository(config.ownerId),
+    accountAuth: adminAccountAuth(),
+    provider: new TestCatalogProvider(),
+    startWorker: false
+  });
 }
 
 function protectedTestApp() {
@@ -51,20 +75,21 @@ function protectedTestApp() {
     ...loadConfig(),
     appUrl: "https://guardian.example.test",
     serverUrl: "https://guardian.example.test",
-    ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-    ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+    ownerId: ADMIN_ID
   };
-  return createApp({ config, repository: new MemoryRepository(config.ownerId), provider: new TestCatalogProvider(), startWorker: false });
+  return createApp({
+    config,
+    repository: new MemoryRepository(config.ownerId),
+    accountAuth: adminAccountAuth(),
+    provider: new TestCatalogProvider(),
+    startWorker: false
+  });
 }
 
 describe("API PGA", () => {
   it("crée une recherche validée", async () => {
     const { app } = testApp();
-    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
-      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
-      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
-    }));
-    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const cookie = await signInAdmin(app, "http://localhost:5173");
     const response = await app.handle(new Request("http://localhost/api/searches", {
       method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173", cookie },
       body: JSON.stringify({ name: "Mérinos", query: "pull", includeTerms: [], excludeTerms: [], includeMode: "all", market: "FR", enabled: true, color: "#54D6B7", filters: { category: "79", brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} } })
@@ -76,16 +101,11 @@ describe("API PGA", () => {
   it("active et désactive une recherche sans effacer ses filtres", async () => {
     const config = {
       ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
-      ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerId: ADMIN_ID
     };
     const repository = new MemoryRepository(config.ownerId);
-    const { app } = createApp({ config, repository, provider: new TestCatalogProvider(), startWorker: false });
-    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
-      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
-      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
-    }));
-    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const { app } = createApp({ config, repository, accountAuth: adminAccountAuth(), provider: new TestCatalogProvider(), startWorker: false });
+    const cookie = await signInAdmin(app, "http://localhost:5173");
     const filters = {
       category: "79",
       brands: ["53"],
@@ -130,29 +150,36 @@ describe("API PGA", () => {
     expect(response.status).toBe(403);
   });
 
-  it("protège les données avec une session administrateur persistante", async () => {
+  it("protège les données avec une session de compte persistante et refuse l’ancien code", async () => {
     const { app } = protectedTestApp();
     const anonymous = await app.handle(new Request("https://guardian.example.test/api/searches"));
     expect(anonymous.status).toBe(401);
 
-    const rejected = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
+    const legacyCode = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://guardian.example.test" },
       body: JSON.stringify({ code: "PGA-WRONG-CODE-0000" })
+    }));
+    expect(legacyCode.status).toBe(400);
+
+    const rejected = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://guardian.example.test" },
+      body: JSON.stringify({ email: ADMIN_EMAIL, password: "incorrect" })
     }));
     expect(rejected.status).toBe(401);
 
     const unlocked = await app.handle(new Request("https://guardian.example.test/api/auth/session", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://guardian.example.test" },
-      body: JSON.stringify({ code: "pga 7n4k 9q2m w8rx" })
+      body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD })
     }));
     expect(unlocked.status).toBe(200);
     const cookie = unlocked.headers.get("set-cookie");
     expect(cookie).toContain("pga_owner_session=");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Strict");
-    expect(cookie).not.toContain("7N4K");
+    expect(cookie).not.toContain(ADMIN_PASSWORD);
 
     const authenticated = await app.handle(new Request("https://guardian.example.test/api/searches", {
       headers: { cookie: cookie!.split(";")[0]! }
@@ -180,11 +207,11 @@ describe("API PGA", () => {
       ...loadConfig(),
       appUrl: "http://localhost:5173",
       serverUrl: "http://localhost:3000",
-      ownerId: adminId,
-      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerId: adminId
     };
     const repository = new MemoryRepository(adminId);
     const accountAuth = new MemoryAccountAuth([
+      { id: adminId, email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
       { id: aliceId, email: "alice@example.test", password: "alice-pass-123" },
       { id: bobId, email: "bob@example.test", password: "bob-pass-12345" }
     ]);
@@ -226,13 +253,24 @@ describe("API PGA", () => {
     }));
     expect(crossAccountUpdate.status).toBe(404);
 
+    const tooShort = await app.handle(new Request("http://localhost/api/auth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: config.appUrl, "x-forwarded-for": "short-password" },
+      body: JSON.stringify({
+        email: "court@example.test",
+        password: "Ami123.",
+        passwordConfirmation: "Ami123."
+      })
+    }));
+    expect(tooShort.status).toBe(400);
+
     const registration = await app.handle(new Request("http://localhost/api/auth/register", {
       method: "POST",
       headers: { "content-type": "application/json", origin: config.appUrl, "x-forwarded-for": "new-friend" },
       body: JSON.stringify({
         email: "nouveau@example.test",
-        password: "nouveau-pass-123",
-        passwordConfirmation: "nouveau-pass-123"
+        password: "Ami1234.",
+        passwordConfirmation: "Ami1234."
       })
     }));
     expect(registration.status).toBe(201);
@@ -243,7 +281,7 @@ describe("API PGA", () => {
     const adminCookieResponse = await app.handle(new Request("http://localhost/api/auth/session", {
       method: "POST",
       headers: { "content-type": "application/json", origin: config.appUrl, "x-forwarded-for": "admin" },
-      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
+      body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD })
     }));
     const adminSearches = await app.handle(new Request("http://localhost/api/searches", {
       headers: { cookie: adminCookieResponse.headers.get("set-cookie")!.split(";")[0]! }
@@ -255,17 +293,12 @@ describe("API PGA", () => {
   it("récupère puis met en cache la note du vendeur à l’ouverture d’une annonce", async () => {
     const config = {
       ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
-      ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerId: ADMIN_ID
     };
     const repository = new MemoryRepository(config.ownerId);
     const provider = new SellerCatalogProvider();
-    const { app } = createApp({ config, repository, provider, startWorker: false });
-    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
-      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
-      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
-    }));
-    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const { app } = createApp({ config, repository, accountAuth: adminAccountAuth(), provider, startWorker: false });
+    const cookie = await signInAdmin(app, "http://localhost:5173");
     const search = await repository.createSearch(config.ownerId, {
       name: "Vestes", query: "", includeTerms: [], includeMode: "all", excludeTerms: [],
       market: "FR", enabled: true, color: "#54D6B7",
@@ -289,17 +322,12 @@ describe("API PGA", () => {
   it("récupère puis met en cache la galerie complète d’une annonce", async () => {
     const config = {
       ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
-      ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerId: ADMIN_ID
     };
     const repository = new MemoryRepository(config.ownerId);
     const provider = new GalleryCatalogProvider();
-    const { app } = createApp({ config, repository, provider, startWorker: false });
-    const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
-      method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
-      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
-    }));
-    const cookie = unlocked.headers.get("set-cookie")!.split(";")[0]!;
+    const { app } = createApp({ config, repository, accountAuth: adminAccountAuth(), provider, startWorker: false });
+    const cookie = await signInAdmin(app, "http://localhost:5173");
     const search = await repository.createSearch(config.ownerId, {
       name: "Vestes", query: "", includeTerms: [], includeMode: "all", excludeTerms: [],
       market: "FR", enabled: true, color: "#54D6B7",

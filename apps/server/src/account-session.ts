@@ -1,27 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
-// Keep the legacy cookie name so the administrator's current installed PWA
-// remains connected through the multi-account deployment.
+// Keep the existing cookie name so installed PWAs remain connected.
 export const ACCOUNT_SESSION_COOKIE = "pga_owner_session";
 export const ACCOUNT_SESSION_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
-
-function canonicalizeAccessCode(value: string): string {
-  return value.normalize("NFKC").replace(/[\s-]+/g, "").toLocaleUpperCase("en-US");
-}
-
-function digest(value: string): Buffer {
-  return createHash("sha256").update(value, "utf8").digest();
-}
-
-export function hashAdminAccessCode(value: string): string {
-  return createHash("sha256").update(canonicalizeAccessCode(value), "utf8").digest("hex");
-}
-
-export function verifyAdminAccessCode(value: string, expectedHash: string): boolean {
-  const normalizedHash = expectedHash.trim().toLocaleLowerCase("en-US");
-  if (!/^[a-f0-9]{64}$/.test(normalizedHash)) return false;
-  return timingSafeEqual(digest(hashAdminAccessCode(value)), digest(normalizedHash));
-}
 
 export function createAccountSessionToken(): string {
   return randomBytes(32).toString("base64url");

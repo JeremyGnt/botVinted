@@ -51,7 +51,7 @@ test("affiche le radar et permet de créer une recherche", async ({ page }, test
 
   await createdSearch.getByRole("button", { name: `Actions pour ${searchName}` }).click();
   page.once("dialog", (dialog) => dialog.accept());
-  await createdSearch.getByRole("menuitem", { name: "Archiver" }).click();
+  await createdSearch.getByRole("menuitem", { name: "Supprimer" }).click();
   await expect(createdSearch).toBeHidden();
 });
 

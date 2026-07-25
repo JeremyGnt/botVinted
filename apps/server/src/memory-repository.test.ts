@@ -142,3 +142,42 @@ describe("filtrage défensif du feed", () => {
     expect(await repository.persistProviderItems(search, [item], false)).toEqual([]);
   });
 });
+
+describe("suppression définitive des recherches", () => {
+  it("supprime la recherche et ses correspondances sans autoriser un autre compte", async () => {
+    const repository = new MemoryRepository();
+    const search = await repository.createSearch("owner", {
+      name: "Vestes",
+      query: "",
+      includeTerms: [],
+      includeMode: "all",
+      excludeTerms: [],
+      market: "FR",
+      enabled: true,
+      color: "#54D6B7",
+      filters: { brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} }
+    });
+    await repository.persistProviderItems(search, [{
+      provider: "test",
+      externalId: "veste-1",
+      market: "FR",
+      title: "Veste",
+      description: "",
+      price: 20,
+      currency: "EUR",
+      url: "https://www.vinted.fr/items/veste-1",
+      images: [],
+      publishedAt: new Date().toISOString(),
+      mediaCacheAllowed: false
+    }], false);
+
+    expect(await repository.deleteSearch("intrus", search.id)).toBe(false);
+    expect(await repository.getSearch("owner", search.id)).not.toBeNull();
+
+    expect(await repository.deleteSearch("owner", search.id)).toBe(true);
+    expect(await repository.getSearch("owner", search.id)).toBeNull();
+    expect(await repository.listSearches("owner")).toEqual([]);
+    expect((await repository.getFeed("owner", { range: "all", limit: 20 })).items).toEqual([]);
+    expect(await repository.deleteSearch("owner", search.id)).toBe(false);
+  });
+});

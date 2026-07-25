@@ -67,7 +67,7 @@ export interface Repository {
   getSearch(ownerId: string, id: string): Promise<SavedSearch | null>;
   createSearch(ownerId: string, input: CreateSearchInput, pollIntervalSeconds: number): Promise<SavedSearch>;
   updateSearch(ownerId: string, id: string, input: UpdateSearchInput, pollIntervalSeconds: number): Promise<SavedSearch | null>;
-  archiveSearch(ownerId: string, id: string): Promise<boolean>;
+  deleteSearch(ownerId: string, id: string): Promise<boolean>;
   claimDueSearches(limit: number, pollIntervalSeconds: number): Promise<SavedSearch[]>;
   persistProviderItems(search: SavedSearch, items: CatalogItem[], baseline: boolean): Promise<PersistedItemResult[]>;
   markPollSuccess(search: SavedSearch, record: PollRecord, pollIntervalSeconds: number, baselineAt?: string): Promise<void>;

@@ -7,7 +7,7 @@
   html, body, #root { min-height: 100vh; }
 }
 
-/* A quiet first-run experience: one brand, one explanation, one action. */
+/* A quiet first-run experience: one brand and one clear action. */
 .brand-mark img {
   width: 2.5rem;
   height: 2.5rem;
@@ -32,12 +32,12 @@
 .auth-card {
   width: min(100%, 24rem);
   padding: 2rem 1.35rem 1.35rem;
-  border: 1px solid var(--separator);
+  border: 1px solid color-mix(in srgb, var(--separator) 72%, transparent);
   border-radius: 1.5rem;
-  background: var(--surface);
-  box-shadow: 0 1rem 3.5rem rgba(0, 0, 0, .09);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 1rem 3.5rem rgba(0, 0, 0, .09), inset 0 1px rgba(255, 255, 255, .35);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(24px) saturate(165%);
 }
 .auth-header { display: grid; justify-items: center; text-align: center; }
 .auth-logo {
@@ -55,16 +55,14 @@
   line-height: 1.08;
   letter-spacing: -.04em;
 }
-.auth-header p {
-  max-width: 18rem;
-  margin: 0;
-  color: var(--secondary);
-  font-size: .86rem;
-  line-height: 1.5;
-}
-.auth-card form { gap: .85rem; margin-top: 1.65rem; }
+.auth-card form { gap: .85rem; margin-top: 1.35rem; }
 .auth-card label { gap: .5rem; color: var(--text); font-size: .78rem; font-weight: 700; }
 .auth-card label small { color: var(--tertiary); font-size: .68rem; line-height: 1.4; font-weight: 450; }
+.auth-card input::placeholder {
+  color: var(--tertiary);
+  font-size: .74rem;
+  letter-spacing: 0;
+}
 .auth-mode-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -82,13 +80,15 @@
   color: var(--secondary);
   font-size: .74rem;
   font-weight: 700;
+  transition: transform 100ms ease-out, background-color 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out;
 }
+.auth-mode-switch button:active { transform: scale(.97); }
 .auth-mode-switch button[aria-selected="true"] {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 .1rem .4rem rgba(0, 0, 0, .08);
 }
-.access-code-field input {
+.password-field input {
   min-height: 3.45rem;
   padding: .8rem 5.4rem .8rem .95rem;
   border: 1px solid transparent;
@@ -98,9 +98,9 @@
   font-size: 1rem;
   letter-spacing: .035em;
 }
-.access-code-field input:focus { box-shadow: inset 0 0 0 .12rem var(--accent); }
-.access-code-field input[aria-invalid="true"] { box-shadow: inset 0 0 0 .1rem var(--danger); }
-.access-code-field button {
+.password-field input:focus { box-shadow: inset 0 0 0 .12rem var(--accent); }
+.password-field input[aria-invalid="true"] { box-shadow: inset 0 0 0 .1rem var(--danger); }
+.password-field button {
   top: .4rem;
   right: .4rem;
   min-height: 2.65rem;
@@ -109,7 +109,9 @@
   background: var(--surface);
   color: var(--secondary);
   font-size: .7rem;
+  transition: transform 100ms ease-out, background-color 180ms ease-out;
 }
+.password-field button:active { transform: scale(.97); }
 .auth-submit {
   min-height: 3.35rem;
   display: flex;
@@ -119,7 +121,9 @@
   margin-top: .15rem;
   font-size: .9rem;
   font-weight: 750;
+  transition: transform 100ms ease-out, background-color 180ms ease-out;
 }
+.auth-submit:not(:disabled):active { transform: scale(.97); }
 .auth-submit:disabled { background: var(--surface-strong); color: var(--tertiary); opacity: 1; }
 .button-loader {
   width: 1rem;
@@ -131,16 +135,6 @@
 }
 .form-error { margin: -.15rem 0 0; padding: .7rem .8rem; border-radius: .75rem; background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); font-size: .72rem; line-height: 1.4; }
 .form-notice { margin: -.15rem 0 0; padding: .7rem .8rem; border-radius: .75rem; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--text); font-size: .72rem; line-height: 1.4; }
-.admin-access-link {
-  width: 100%;
-  min-height: 2.7rem;
-  margin-top: .55rem;
-  border: 0;
-  background: transparent;
-  color: var(--secondary);
-  font-size: .7rem;
-  font-weight: 650;
-}
 .privacy-note { margin: 1.1rem 0 0; color: var(--tertiary); font-size: .65rem; line-height: 1.4; }
 .account-setting-card { position: relative; }
 .account-admin-badge {
@@ -209,4 +203,24 @@
   .auth-header h1 { margin-top: .75rem; font-size: 1.55rem; }
   .auth-mode-switch { margin-top: 1rem; }
   .auth-card form { margin-top: 1rem; gap: .7rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-brand { animation: none; }
+  .auth-mode-switch button,
+  .password-field button,
+  .auth-submit { transition: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .auth-card {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .auth-card { border-color: var(--text); }
+  .auth-mode-switch { outline: 1px solid var(--separator); }
 }

@@ -11,7 +11,6 @@ export interface AppConfig {
   appUrl: string;
   serverUrl: string;
   ownerId: string;
-  ownerAccessCodeHash: string;
   supabaseUrl: string;
   supabasePublishableKey: string;
   supabaseSecretKey: string;
@@ -35,7 +34,6 @@ export function loadConfig(): AppConfig {
     appUrl: (process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, ""),
     serverUrl: (process.env.SERVER_URL ?? "http://localhost:3000").replace(/\/$/, ""),
     ownerId: process.env.OWNER_ID ?? "",
-    ownerAccessCodeHash: process.env.OWNER_ACCESS_CODE_HASH ?? "",
     supabaseUrl: process.env.SUPABASE_URL ?? "",
     supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY ?? "",
     supabaseSecretKey: process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",

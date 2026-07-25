@@ -1,7 +1,6 @@
 import type { CatalogProvider } from "@pga/catalog-provider";
 import type { SavedSearch } from "@pga/contracts";
 import { MemoryAccountAuth } from "../apps/server/src/account-auth";
-import { hashAdminAccessCode } from "../apps/server/src/account-session";
 import { createApp } from "../apps/server/src/app";
 import { loadConfig } from "../apps/server/src/config";
 import { MemoryRepository } from "../apps/server/src/memory-repository";
@@ -37,13 +36,14 @@ const config = {
   port: Number(process.env.PORT ?? 3100),
   appUrl: process.env.APP_URL ?? "http://127.0.0.1:5174",
   serverUrl: process.env.SERVER_URL ?? "http://127.0.0.1:3100",
-  ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-  ownerAccessCodeHash: hashAdminAccessCode("PGA-E2E0-TEST-ONLY")
+  ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60"
 };
 const { app, worker } = createApp({
   config,
   repository: new MemoryRepository(config.ownerId),
-  accountAuth: new MemoryAccountAuth(),
+  accountAuth: new MemoryAccountAuth([
+    { id: config.ownerId, email: "admin@vintbot.test", password: "Admin1234." }
+  ]),
   provider: new E2eCatalogProvider()
 });
 

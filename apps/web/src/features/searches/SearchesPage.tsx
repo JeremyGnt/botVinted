@@ -70,14 +70,14 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
     },
     onSettled: () => setPendingEnabled(null)
   });
-  const archive = useMutation({
+  const remove = useMutation({
     mutationFn: () => apiFetch(`/api/searches/${search.id}`, { method: "DELETE" }),
     onSuccess: () => {
       setMenuOpen(false);
-      showToast("Recherche archivée");
+      showToast("Recherche supprimée");
       void queryClient.invalidateQueries({ queryKey: ["searches"] });
     },
-    onError: () => showToast("Impossible d’archiver la recherche")
+    onError: () => showToast("Impossible de supprimer la recherche")
   });
   const copyLink = async () => {
     try {
@@ -135,7 +135,7 @@ function SearchCard({ search, onEdit }: { search: SavedSearch; onEdit: () => voi
         {menuOpen && <div className="search-menu-popover" id={menuId} role="menu">
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onEdit(); }}><Icon name="edit" size={18}/>Modifier</button>
           <button type="button" role="menuitem" onClick={() => void copyLink()}><Icon name={linkCopied ? "check" : "copy"} size={18}/>{linkCopied ? "Lien copié" : "Copier le lien"}</button>
-          <button type="button" role="menuitem" className="danger" disabled={archive.isPending} onClick={() => { if (confirm(`Archiver « ${search.name} » ?`)) archive.mutate(); }}><Icon name="trash" size={18}/>Archiver</button>
+          <button type="button" role="menuitem" className="danger" disabled={remove.isPending} onClick={() => { if (confirm(`Supprimer définitivement « ${search.name} » ?`)) remove.mutate(); }}><Icon name="trash" size={18}/>Supprimer</button>
         </div>}
       </div>
     </header>
