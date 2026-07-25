@@ -14,6 +14,38 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_sessions: {
+        Row: {
+          created_at: string
+          expires_at: string
+          owner_id: string
+          revoked_at: string | null
+          token_hash: string
+        }
+        Insert: {
+          created_at?: string
+          expires_at: string
+          owner_id: string
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          owner_id?: string
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "owner_sessions_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       items: {
         Row: {
           brand: string | null
@@ -206,6 +238,13 @@ export type Database = {
             referencedRelation: "saved_searches"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "poll_runs_search_owner_fkey"
+            columns: ["search_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "saved_searches"
+            referencedColumns: ["id", "owner_id"]
+          },
         ]
       }
       profiles: {
@@ -213,19 +252,19 @@ export type Database = {
           created_at: string
           email: string
           id: string
-          is_owner: boolean
+          is_admin: boolean
         }
         Insert: {
           created_at?: string
           email: string
           id: string
-          is_owner?: boolean
+          is_admin?: boolean
         }
         Update: {
           created_at?: string
           email?: string
           id?: string
-          is_owner?: boolean
+          is_admin?: boolean
         }
         Relationships: []
       }
@@ -429,6 +468,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "saved_searches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "search_matches_search_owner_fkey"
+            columns: ["search_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "saved_searches"
+            referencedColumns: ["id", "owner_id"]
           },
         ]
       }

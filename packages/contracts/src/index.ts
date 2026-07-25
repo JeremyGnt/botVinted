@@ -254,9 +254,19 @@ export interface PublicConfig {
   pollIntervalSeconds: number;
 }
 
-export interface OwnerSessionStatus {
-  authenticated: boolean;
+export interface AccountSummary {
+  id: string;
+  email: string;
+  isAdmin: boolean;
 }
+
+export interface AccountSessionStatus {
+  authenticated: boolean;
+  account: AccountSummary | null;
+}
+
+/** @deprecated Use AccountSessionStatus. */
+export type OwnerSessionStatus = AccountSessionStatus;
 
 export interface WorkerStatus {
   running: boolean;

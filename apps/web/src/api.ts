@@ -31,6 +31,8 @@ export class ApiError extends Error {
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("accept", "application/json");
+  const accountId = useAuthStore.getState().account?.id;
+  if (accountId) headers.set("x-vintbot-account", accountId);
   if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
   const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
   if (response.status === 401) useAuthStore.setState({ authenticated: false });

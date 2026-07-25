@@ -50,11 +50,19 @@ export interface PollRecord {
   error?: string;
 }
 
+export interface Account {
+  id: string;
+  email: string;
+  isAdmin: boolean;
+}
+
 export interface Repository {
   readonly kind: "memory" | "supabase";
-  createOwnerSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void>;
-  hasOwnerSession(ownerId: string, tokenHash: string): Promise<boolean>;
-  revokeOwnerSession(ownerId: string, tokenHash: string): Promise<void>;
+  ensureAccount(id: string, email: string): Promise<Account>;
+  getAccount(id: string): Promise<Account | null>;
+  createAccountSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void>;
+  findAccountBySession(tokenHash: string): Promise<Account | null>;
+  revokeAccountSession(tokenHash: string): Promise<void>;
   listSearches(ownerId: string): Promise<SavedSearch[]>;
   getSearch(ownerId: string, id: string): Promise<SavedSearch | null>;
   createSearch(ownerId: string, input: CreateSearchInput, pollIntervalSeconds: number): Promise<SavedSearch>;
@@ -83,7 +91,7 @@ export interface Repository {
   claimNotifications(limit: number): Promise<NotificationJob[]>;
   completeNotification(id: string): Promise<void>;
   failNotification(id: string, terminal: boolean, error: string): Promise<void>;
-  getWorkerStatus(providerStatus: WorkerStatus["provider"], lastTickAt: string | null): Promise<WorkerStatus>;
+  getWorkerStatus(providerStatus: WorkerStatus["provider"], lastTickAt: string | null, ownerId?: string): Promise<WorkerStatus>;
   cleanup(retentionDays: number): Promise<void>;
 }
 

@@ -13,6 +13,7 @@ export interface AppConfig {
   ownerId: string;
   ownerAccessCodeHash: string;
   supabaseUrl: string;
+  supabasePublishableKey: string;
   supabaseSecretKey: string;
   vapidSubject: string;
   vapidPublicKey: string;
@@ -36,6 +37,7 @@ export function loadConfig(): AppConfig {
     ownerId: process.env.OWNER_ID ?? "",
     ownerAccessCodeHash: process.env.OWNER_ACCESS_CODE_HASH ?? "",
     supabaseUrl: process.env.SUPABASE_URL ?? "",
+    supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY ?? "",
     supabaseSecretKey: process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
     vapidSubject: process.env.VAPID_SUBJECT ?? "mailto:vous@example.com",
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? "",

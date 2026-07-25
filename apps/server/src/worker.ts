@@ -123,8 +123,8 @@ export class PollingWorker {
     }
   }
 
-  async status(): Promise<WorkerStatus> {
+  async status(ownerId?: string): Promise<WorkerStatus> {
     const providerStatus = await this.provider.healthCheck();
-    return this.repository.getWorkerStatus(providerStatus, this.lastTickAt);
+    return this.repository.getWorkerStatus(providerStatus, this.lastTickAt, ownerId);
   }
 }

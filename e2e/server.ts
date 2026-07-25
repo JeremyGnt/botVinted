@@ -1,9 +1,10 @@
 import type { CatalogProvider } from "@pga/catalog-provider";
 import type { SavedSearch } from "@pga/contracts";
+import { MemoryAccountAuth } from "../apps/server/src/account-auth";
+import { hashAdminAccessCode } from "../apps/server/src/account-session";
 import { createApp } from "../apps/server/src/app";
 import { loadConfig } from "../apps/server/src/config";
 import { MemoryRepository } from "../apps/server/src/memory-repository";
-import { hashOwnerAccessCode } from "../apps/server/src/owner-session";
 
 class E2eCatalogProvider implements CatalogProvider {
   readonly name = "e2e-fixture";
@@ -37,11 +38,12 @@ const config = {
   appUrl: process.env.APP_URL ?? "http://127.0.0.1:5174",
   serverUrl: process.env.SERVER_URL ?? "http://127.0.0.1:3100",
   ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-  ownerAccessCodeHash: hashOwnerAccessCode("PGA-E2E0-TEST-ONLY")
+  ownerAccessCodeHash: hashAdminAccessCode("PGA-E2E0-TEST-ONLY")
 };
 const { app, worker } = createApp({
   config,
   repository: new MemoryRepository(config.ownerId),
+  accountAuth: new MemoryAccountAuth(),
   provider: new E2eCatalogProvider()
 });
 

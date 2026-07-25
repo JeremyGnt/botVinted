@@ -12,7 +12,16 @@ import type {
   UserSettings,
   WorkerStatus
 } from "@pga/contracts";
-import { defaultSettings, type NotificationJob, type NotificationPayload, type PersistedItemResult, type PollRecord, type PushSubscriptionRecord, type Repository } from "./repository";
+import {
+  defaultSettings,
+  type Account,
+  type NotificationJob,
+  type NotificationPayload,
+  type PersistedItemResult,
+  type PollRecord,
+  type PushSubscriptionRecord,
+  type Repository
+} from "./repository";
 
 interface Match {
   ownerId: string;
@@ -42,10 +51,12 @@ export class MemoryRepository implements Repository {
   private subscriptions = new Map<string, PushSubscriptionRecord>();
   private outbox = new Map<string, OutboxJob>();
   private pollRecords: PollRecord[] = [];
-  private ownerSessions = new Map<string, { ownerId: string; expiresAt: string; revoked: boolean }>();
+  private accounts = new Map<string, Account>();
+  private accountSessions = new Map<string, { ownerId: string; expiresAt: string; revoked: boolean }>();
 
   constructor(seedOwnerId?: string) {
     if (seedOwnerId) {
+      this.accounts.set(seedOwnerId, { id: seedOwnerId, email: "admin@vintbot.test", isAdmin: true });
       const now = new Date().toISOString();
       const seeded: SavedSearch = {
         id: "e2e-search", ownerId: seedOwnerId, provider: "e2e-fixture", name: "Vestes & pépites", query: "",
@@ -59,18 +70,31 @@ export class MemoryRepository implements Repository {
     }
   }
 
-  async createOwnerSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void> {
-    this.ownerSessions.set(tokenHash, { ownerId, expiresAt, revoked: false });
+  async ensureAccount(id: string, email: string): Promise<Account> {
+    const existing = this.accounts.get(id);
+    const account = { id, email: email.toLocaleLowerCase(), isAdmin: existing?.isAdmin ?? false };
+    this.accounts.set(id, account);
+    return structuredClone(account);
   }
 
-  async hasOwnerSession(ownerId: string, tokenHash: string): Promise<boolean> {
-    const session = this.ownerSessions.get(tokenHash);
-    return Boolean(session?.ownerId === ownerId && !session.revoked && session.expiresAt > new Date().toISOString());
+  async getAccount(id: string): Promise<Account | null> {
+    const account = this.accounts.get(id);
+    return account ? structuredClone(account) : null;
   }
 
-  async revokeOwnerSession(ownerId: string, tokenHash: string): Promise<void> {
-    const session = this.ownerSessions.get(tokenHash);
-    if (session?.ownerId === ownerId) session.revoked = true;
+  async createAccountSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void> {
+    this.accountSessions.set(tokenHash, { ownerId, expiresAt, revoked: false });
+  }
+
+  async findAccountBySession(tokenHash: string): Promise<Account | null> {
+    const session = this.accountSessions.get(tokenHash);
+    if (!session || session.revoked || session.expiresAt <= new Date().toISOString()) return null;
+    return this.getAccount(session.ownerId);
+  }
+
+  async revokeAccountSession(tokenHash: string): Promise<void> {
+    const session = this.accountSessions.get(tokenHash);
+    if (session) session.revoked = true;
   }
 
   async listSearches(ownerId: string): Promise<SavedSearch[]> {
@@ -285,13 +309,14 @@ export class MemoryRepository implements Repository {
     job.nextAttemptAt = new Date(Date.now() + 2 ** job.attempts * 30_000).toISOString();
   }
 
-  async getWorkerStatus(provider: WorkerStatus["provider"], lastTickAt: string | null): Promise<WorkerStatus> {
-    const latencies = this.pollRecords.filter((r) => r.success).map((r) => r.latencyMs).sort((a, b) => a - b);
+  async getWorkerStatus(provider: WorkerStatus["provider"], lastTickAt: string | null, ownerId?: string): Promise<WorkerStatus> {
+    const ownerRuns = this.pollRecords.filter((record) => !ownerId || record.ownerId === ownerId);
+    const latencies = ownerRuns.filter((r) => r.success).map((r) => r.latencyMs).sort((a, b) => a - b);
     const percentile = (p: number) => latencies.length ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * p))] ?? null : null;
     return {
       running: true, provider, lastTickAt,
-      activeSearches: [...this.searches.values()].filter((s) => s.enabled && !s.archived).length,
-      outboxPending: [...this.outbox.values()].filter((j) => j.status === "pending" || j.status === "sending").length,
+      activeSearches: [...this.searches.values()].filter((s) => (!ownerId || s.ownerId === ownerId) && s.enabled && !s.archived).length,
+      outboxPending: [...this.outbox.values()].filter((j) => (!ownerId || j.ownerId === ownerId) && (j.status === "pending" || j.status === "sending")).length,
       latencyP50Ms: percentile(0.5), latencyP95Ms: percentile(0.95)
     };
   }
@@ -307,8 +332,8 @@ export class MemoryRepository implements Repository {
     for (const [id, job] of this.outbox) {
       if ((job.status === "sent" || job.status === "failed") && new Date(job.createdAt).getTime() < cutoff) this.outbox.delete(id);
     }
-    for (const [tokenHash, session] of this.ownerSessions) {
-      if (session.revoked || session.expiresAt <= new Date().toISOString()) this.ownerSessions.delete(tokenHash);
+    for (const [tokenHash, session] of this.accountSessions) {
+      if (session.revoked || session.expiresAt <= new Date().toISOString()) this.accountSessions.delete(tokenHash);
     }
   }
 }

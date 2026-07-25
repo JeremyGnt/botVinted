@@ -73,6 +73,20 @@ export async function getPushSubscription(): Promise<PushSubscription | null> {
   return registration.pushManager.getSubscription();
 }
 
+export async function syncExistingPushSubscription(): Promise<void> {
+  const subscription = await getPushSubscription();
+  if (!subscription) return;
+  const json = subscription.toJSON();
+  await apiFetch("/api/push-subscriptions", {
+    method: "POST",
+    ...jsonBody({
+      endpoint: subscription.endpoint,
+      expirationTime: subscription.expirationTime,
+      keys: json.keys
+    })
+  });
+}
+
 export async function enablePush(vapidPublicKey: string): Promise<PushSubscription> {
   if (!isStandalone()) throw new Error("Installez d’abord VintBot sur l’écran d’accueil.");
   if (!("PushManager" in window) || !("serviceWorker" in navigator)) throw new Error("Web Push n’est pas disponible sur cet appareil.");

@@ -12,7 +12,16 @@ import type {
   UserSettings,
   WorkerStatus
 } from "@pga/contracts";
-import { defaultSettings, type NotificationJob, type NotificationPayload, type PersistedItemResult, type PollRecord, type PushSubscriptionRecord, type Repository } from "./repository";
+import {
+  defaultSettings,
+  type Account,
+  type NotificationJob,
+  type NotificationPayload,
+  type PersistedItemResult,
+  type PollRecord,
+  type PushSubscriptionRecord,
+  type Repository
+} from "./repository";
 
 type Row = Record<string, any>;
 
@@ -74,22 +83,39 @@ export class SupabaseRepository implements Repository {
     this.client = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   }
 
-  async createOwnerSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void> {
-    const result = await this.client.from("owner_sessions").insert({ owner_id: ownerId, token_hash: tokenHash, expires_at: expiresAt });
-    if (result.error) throw new Error(`createOwnerSession: ${result.error.message}`);
+  async ensureAccount(id: string, email: string): Promise<Account> {
+    const result = await this.client.from("profiles").upsert(
+      { id, email: email.toLocaleLowerCase() },
+      { onConflict: "id" }
+    );
+    if (result.error) throw new Error(`ensureAccount: ${result.error.message}`);
+    const account = await this.getAccount(id);
+    if (!account) throw new Error("ensureAccount: profile missing after upsert");
+    return account;
   }
 
-  async hasOwnerSession(ownerId: string, tokenHash: string): Promise<boolean> {
-    const { data, error } = await this.client.from("owner_sessions").select("token_hash")
-      .eq("owner_id", ownerId).eq("token_hash", tokenHash).is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
-    if (error) throw new Error(`hasOwnerSession: ${error.message}`);
-    return Boolean(data);
+  async getAccount(id: string): Promise<Account | null> {
+    const { data, error } = await this.client.from("profiles").select("id, email, is_admin").eq("id", id).maybeSingle();
+    if (error) throw new Error(`getAccount: ${error.message}`);
+    return data ? { id: data.id, email: data.email, isAdmin: data.is_admin } : null;
   }
 
-  async revokeOwnerSession(ownerId: string, tokenHash: string): Promise<void> {
-    const result = await this.client.from("owner_sessions").update({ revoked_at: new Date().toISOString() })
-      .eq("owner_id", ownerId).eq("token_hash", tokenHash).is("revoked_at", null);
-    if (result.error) throw new Error(`revokeOwnerSession: ${result.error.message}`);
+  async createAccountSession(ownerId: string, tokenHash: string, expiresAt: string): Promise<void> {
+    const result = await this.client.from("account_sessions").insert({ owner_id: ownerId, token_hash: tokenHash, expires_at: expiresAt });
+    if (result.error) throw new Error(`createAccountSession: ${result.error.message}`);
+  }
+
+  async findAccountBySession(tokenHash: string): Promise<Account | null> {
+    const { data, error } = await this.client.from("account_sessions").select("owner_id")
+      .eq("token_hash", tokenHash).is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (error) throw new Error(`findAccountBySession: ${error.message}`);
+    return data ? this.getAccount(data.owner_id) : null;
+  }
+
+  async revokeAccountSession(tokenHash: string): Promise<void> {
+    const result = await this.client.from("account_sessions").update({ revoked_at: new Date().toISOString() })
+      .eq("token_hash", tokenHash).is("revoked_at", null);
+    if (result.error) throw new Error(`revokeAccountSession: ${result.error.message}`);
   }
 
   async listSearches(ownerId: string): Promise<SavedSearch[]> {
@@ -355,12 +381,16 @@ export class SupabaseRepository implements Repository {
     if (result.error) throw new Error(`failNotification: ${result.error.message}`);
   }
 
-  async getWorkerStatus(provider: WorkerStatus["provider"], lastTickAt: string | null): Promise<WorkerStatus> {
-    const [searches, outbox, runs] = await Promise.all([
-      this.client.from("saved_searches").select("id", { count: "exact", head: true }).eq("enabled", true).eq("archived", false),
-      this.client.from("notification_outbox").select("id", { count: "exact", head: true }).in("status", ["pending", "sending"]),
-      this.client.from("poll_runs").select("latency_ms").eq("success", true).order("completed_at", { ascending: false }).limit(100)
-    ]);
+  async getWorkerStatus(provider: WorkerStatus["provider"], lastTickAt: string | null, ownerId?: string): Promise<WorkerStatus> {
+    let searchesQuery = this.client.from("saved_searches").select("id", { count: "exact", head: true }).eq("enabled", true).eq("archived", false);
+    let outboxQuery = this.client.from("notification_outbox").select("id", { count: "exact", head: true }).in("status", ["pending", "sending"]);
+    let runsQuery = this.client.from("poll_runs").select("latency_ms").eq("success", true).order("completed_at", { ascending: false }).limit(100);
+    if (ownerId) {
+      searchesQuery = searchesQuery.eq("owner_id", ownerId);
+      outboxQuery = outboxQuery.eq("owner_id", ownerId);
+      runsQuery = runsQuery.eq("owner_id", ownerId);
+    }
+    const [searches, outbox, runs] = await Promise.all([searchesQuery, outboxQuery, runsQuery]);
     const latencies = (runs.data ?? []).map((row) => row.latency_ms as number).sort((a, b) => a - b);
     const percentile = (p: number) => latencies.length ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * p))] ?? null : null;
     return {
@@ -389,7 +419,7 @@ export class SupabaseRepository implements Repository {
     const [pollRuns, outbox, sessions] = await Promise.all([
       this.client.from("poll_runs").delete().lt("completed_at", cutoff),
       this.client.from("notification_outbox").delete().in("status", ["sent", "failed"]).lt("created_at", cutoff),
-      this.client.from("owner_sessions").delete().or(`expires_at.lte.${new Date().toISOString()},revoked_at.not.is.null`)
+      this.client.from("account_sessions").delete().or(`expires_at.lte.${new Date().toISOString()},revoked_at.not.is.null`)
     ]);
     if (pollRuns.error) throw new Error(`cleanupPollRuns: ${pollRuns.error.message}`);
     if (outbox.error) throw new Error(`cleanupOutbox: ${outbox.error.message}`);

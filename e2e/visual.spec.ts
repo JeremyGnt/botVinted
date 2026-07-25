@@ -1,6 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { authenticate } from "./authenticate";
 
+test("présente la connexion multi-compte sur iPhone", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Bienvenue sur VintBot" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Connexion" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("Adresse e-mail")).toHaveAttribute("autocomplete", "email");
+  await expect(page).toHaveScreenshot("account-login.png", { animations: "disabled", maxDiffPixelRatio: 0.002 });
+  await page.getByRole("tab", { name: "Créer un compte" }).click();
+  await expect(page.getByRole("button", { name: "Créer mon compte" })).toBeVisible();
+  await expect(page).toHaveScreenshot("account-signup.png", { animations: "disabled", maxDiffPixelRatio: 0.002 });
+});
+
 test("conserve le rendu des écrans principaux", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await authenticate(page);
@@ -9,7 +20,7 @@ test("conserve le rendu des écrans principaux", async ({ page }) => {
 
   await page.goto("/?tab=searches");
   await expect(page.getByRole("button", { name: "Recherches" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Recherches" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Afficher les recherches" })).toBeVisible();
   await expect(page).toHaveScreenshot("searches.png", { animations: "disabled", maxDiffPixelRatio: 0.002 });
 
   await page.getByRole("button", { name: "Ajouter" }).click();

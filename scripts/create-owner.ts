@@ -17,7 +17,7 @@ if (!user) {
   if (error) throw error;
   user = data.user;
 }
-const { error: profileError } = await supabase.from("profiles").upsert({ id: user.id, email, is_owner: true });
+const { error: profileError } = await supabase.from("profiles").upsert({ id: user.id, email, is_admin: true });
 if (profileError) throw profileError;
 const { error: settingsError } = await supabase.from("user_settings").upsert({ owner_id: user.id });
 if (settingsError) throw settingsError;

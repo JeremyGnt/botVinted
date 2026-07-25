@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogProvider } from "@pga/catalog-provider";
 import type { CatalogItem, SavedSearch } from "@pga/contracts";
+import { MemoryAccountAuth } from "./account-auth";
+import { hashAdminAccessCode } from "./account-session";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { MemoryRepository } from "./memory-repository";
-import { hashOwnerAccessCode } from "./owner-session";
 
 class TestCatalogProvider implements CatalogProvider {
   readonly name = "test";
@@ -40,9 +41,9 @@ function testApp() {
   const config = {
     ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
     ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-    ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+    ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
   };
-  return createApp({ config, repository: new MemoryRepository(), provider: new TestCatalogProvider(), startWorker: false });
+  return createApp({ config, repository: new MemoryRepository(config.ownerId), provider: new TestCatalogProvider(), startWorker: false });
 }
 
 function protectedTestApp() {
@@ -51,9 +52,9 @@ function protectedTestApp() {
     appUrl: "https://guardian.example.test",
     serverUrl: "https://guardian.example.test",
     ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-    ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+    ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
   };
-  return createApp({ config, repository: new MemoryRepository(), provider: new TestCatalogProvider(), startWorker: false });
+  return createApp({ config, repository: new MemoryRepository(config.ownerId), provider: new TestCatalogProvider(), startWorker: false });
 }
 
 describe("API PGA", () => {
@@ -76,9 +77,9 @@ describe("API PGA", () => {
     const config = {
       ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
       ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-      ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
     };
-    const repository = new MemoryRepository();
+    const repository = new MemoryRepository(config.ownerId);
     const { app } = createApp({ config, repository, provider: new TestCatalogProvider(), startWorker: false });
     const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
       method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:5173" },
@@ -129,7 +130,7 @@ describe("API PGA", () => {
     expect(response.status).toBe(403);
   });
 
-  it("protège les données avec une session propriétaire persistante", async () => {
+  it("protège les données avec une session administrateur persistante", async () => {
     const { app } = protectedTestApp();
     const anonymous = await app.handle(new Request("https://guardian.example.test/api/searches"));
     expect(anonymous.status).toBe(401);
@@ -171,13 +172,93 @@ describe("API PGA", () => {
     expect(replay.status).toBe(401);
   });
 
+  it("crée des comptes vierges et interdit tout accès croisé", async () => {
+    const adminId = "1f64ef77-8f92-4a7c-a89c-bf8024b26d60";
+    const aliceId = "67bf8598-cbad-43c2-a032-476f36624033";
+    const bobId = "8536693e-dde1-4bb0-92cd-4338aac0f7a2";
+    const config = {
+      ...loadConfig(),
+      appUrl: "http://localhost:5173",
+      serverUrl: "http://localhost:3000",
+      ownerId: adminId,
+      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
+    };
+    const repository = new MemoryRepository(adminId);
+    const accountAuth = new MemoryAccountAuth([
+      { id: aliceId, email: "alice@example.test", password: "alice-pass-123" },
+      { id: bobId, email: "bob@example.test", password: "bob-pass-12345" }
+    ]);
+    const { app } = createApp({ config, repository, accountAuth, provider: new TestCatalogProvider(), startWorker: false });
+
+    const login = async (email: string, password: string) => {
+      const response = await app.handle(new Request("http://localhost/api/auth/session", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: config.appUrl },
+        body: JSON.stringify({ email, password })
+      }));
+      expect(response.status).toBe(200);
+      return response.headers.get("set-cookie")!.split(";")[0]!;
+    };
+
+    const aliceCookie = await login("alice@example.test", "alice-pass-123");
+    const aliceEmpty = await app.handle(new Request("http://localhost/api/searches", { headers: { cookie: aliceCookie } }));
+    expect(await aliceEmpty.json()).toEqual([]);
+
+    const created = await app.handle(new Request("http://localhost/api/searches", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: config.appUrl, cookie: aliceCookie },
+      body: JSON.stringify({
+        name: "Recherche Alice", query: "veste", includeTerms: [], excludeTerms: [], includeMode: "all",
+        market: "FR", enabled: true, color: "#54D6B7",
+        filters: { category: "79", brands: [], sizes: [], conditions: [], colors: [], materials: [], currency: "EUR", providerSpecific: {} }
+      })
+    }));
+    expect(created.status).toBe(201);
+    const aliceSearch = await created.json() as SavedSearch;
+
+    const bobCookie = await login("bob@example.test", "bob-pass-12345");
+    const bobEmpty = await app.handle(new Request("http://localhost/api/searches", { headers: { cookie: bobCookie } }));
+    expect(await bobEmpty.json()).toEqual([]);
+    const crossAccountUpdate = await app.handle(new Request(`http://localhost/api/searches/${aliceSearch.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", origin: config.appUrl, cookie: bobCookie },
+      body: JSON.stringify({ enabled: false })
+    }));
+    expect(crossAccountUpdate.status).toBe(404);
+
+    const registration = await app.handle(new Request("http://localhost/api/auth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: config.appUrl, "x-forwarded-for": "new-friend" },
+      body: JSON.stringify({
+        email: "nouveau@example.test",
+        password: "nouveau-pass-123",
+        passwordConfirmation: "nouveau-pass-123"
+      })
+    }));
+    expect(registration.status).toBe(201);
+    const newCookie = registration.headers.get("set-cookie")!.split(";")[0]!;
+    const newAccountSearches = await app.handle(new Request("http://localhost/api/searches", { headers: { cookie: newCookie } }));
+    expect(await newAccountSearches.json()).toEqual([]);
+
+    const adminCookieResponse = await app.handle(new Request("http://localhost/api/auth/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: config.appUrl, "x-forwarded-for": "admin" },
+      body: JSON.stringify({ code: "PGA-7N4K-9Q2M-W8RX" })
+    }));
+    const adminSearches = await app.handle(new Request("http://localhost/api/searches", {
+      headers: { cookie: adminCookieResponse.headers.get("set-cookie")!.split(";")[0]! }
+    }));
+    expect((await adminSearches.json() as SavedSearch[]).map((search) => search.name)).toContain("Vestes & pépites");
+    expect((await repository.listSearches(aliceId)).map((search) => search.name)).toEqual(["Recherche Alice"]);
+  });
+
   it("récupère puis met en cache la note du vendeur à l’ouverture d’une annonce", async () => {
     const config = {
       ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
       ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-      ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
     };
-    const repository = new MemoryRepository();
+    const repository = new MemoryRepository(config.ownerId);
     const provider = new SellerCatalogProvider();
     const { app } = createApp({ config, repository, provider, startWorker: false });
     const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {
@@ -209,9 +290,9 @@ describe("API PGA", () => {
     const config = {
       ...loadConfig(), appUrl: "http://localhost:5173", serverUrl: "http://localhost:3000",
       ownerId: "1f64ef77-8f92-4a7c-a89c-bf8024b26d60",
-      ownerAccessCodeHash: hashOwnerAccessCode("PGA-7N4K-9Q2M-W8RX")
+      ownerAccessCodeHash: hashAdminAccessCode("PGA-7N4K-9Q2M-W8RX")
     };
-    const repository = new MemoryRepository();
+    const repository = new MemoryRepository(config.ownerId);
     const provider = new GalleryCatalogProvider();
     const { app } = createApp({ config, repository, provider, startWorker: false });
     const unlocked = await app.handle(new Request("http://localhost/api/auth/session", {

@@ -31,9 +31,17 @@ registerRoute(new NavigationRoute(async ({ event }) => {
 registerRoute(
   ({ request, url }) => request.method === "GET" && (url.pathname.startsWith("/api/feed") || url.pathname.startsWith("/api/items/")),
   new NetworkFirst({
-    cacheName: "pga-private-feed-v1",
+    cacheName: "vintbot-private-feed-v2",
     networkTimeoutSeconds: 4,
     plugins: [
+      {
+        cacheKeyWillBeUsed: async ({ request }) => {
+          const accountId = request.headers.get("x-vintbot-account") ?? "anonymous";
+          const cacheUrl = new URL(request.url);
+          cacheUrl.searchParams.set("__vintbot_account", accountId);
+          return cacheUrl.toString();
+        }
+      },
       new CacheableResponsePlugin({ statuses: [0, 200] }),
       new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 7 * 86_400, purgeOnQuotaError: true })
     ]

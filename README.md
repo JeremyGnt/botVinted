@@ -12,7 +12,8 @@ Le catalogue est collecté par le provider Vinted Playwright Stealth autorisé. 
 - Backend Bun/Elysia servant l’API, le build statique et un worker permanent.
 - Baseline silencieuse, déduplication, dates de publication, leases PostgreSQL, backoff, outbox et notifications groupées.
 - Web Push standard VAPID avec payload déclaratif et repli Service Worker.
-- Accès propriétaire sans email : code fort demandé une seule fois, session opaque révocable et cookie `HttpOnly` valable six mois, limitation de débit, PostgreSQL Supabase et RLS.
+- Comptes e-mail/mot de passe Supabase, inscription avec confirmation e-mail, compte administrateur historique, sessions opaques révocables en cookie `HttpOnly`, limitation de débit et RLS.
+- Isolation complète par compte : recherches, feed, réglages, notifications push, métriques et caches hors ligne. Un nouveau compte démarre vide.
 - Provider Vinted Playwright Stealth limité globalement à une navigation toutes les 20 secondes.
 - Tests Vitest/Playwright, Dockerfile, Railway et GitHub Actions.
 
@@ -32,7 +33,7 @@ bun install
 bun run dev
 ```
 
-Renseignez d’abord les secrets Supabase, le code propriétaire et la confirmation d’autorisation Vinted dans `.env`, puis ouvrez `http://localhost:5173`.
+Renseignez d’abord les clés Supabase, le code administrateur de secours et la confirmation d’autorisation Vinted dans `.env`, puis ouvrez `http://localhost:5173`.
 
 Commandes utiles :
 
@@ -47,9 +48,9 @@ bun run check
 
 1. Le dépôt est lié au projet Supabase `botVinted` (`eu-central-1`) via `supabase/config.toml`.
 2. Les migrations versionnées de `supabase/migrations` sont déjà appliquées au projet distant. Pour un autre projet, utilisez `supabase db push`.
-3. Créez le profil propriétaire une seule fois avec `OWNER_EMAIL`, puis recopiez l’UUID affiché dans `OWNER_ID`. L’adresse n’est ensuite plus utilisée pour se connecter.
-4. Générez un code Guardian avec `bun run access:generate`. Conservez uniquement le code lisible dans votre gestionnaire de mots de passe et placez son hash dans `.env`.
-5. L’authentification email Supabase peut rester désactivée : le navigateur ne dialogue plus directement avec Supabase.
+3. Créez le profil administrateur une seule fois avec `OWNER_EMAIL`, puis recopiez l’UUID affiché dans `OWNER_ID`. La migration multi-compte rattache toutes les recherches déjà présentes à ce profil.
+4. Générez le code administrateur de secours avec `bun run access:generate`. Conservez le code lisible dans votre gestionnaire de mots de passe et placez uniquement son hash dans `.env`.
+5. Activez les inscriptions e-mail et la confirmation e-mail dans Supabase Auth. Les valeurs locales correspondantes sont déjà déclarées dans `supabase/config.toml`.
 6. Renseignez `.env` :
 
 ```dotenv
@@ -59,6 +60,7 @@ OWNER_EMAIL=vous@example.com
 OWNER_ID=uuid-affiché-par-owner-create
 OWNER_ACCESS_CODE_HASH=sha256-généré-par-access-generate
 SUPABASE_URL=https://votre-projet.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 SUPABASE_SECRET_KEY=sb_secret_...
 CATALOG_PROVIDER=vinted-playwright
 VINTED_AUTHORIZATION_CONFIRMED=true
@@ -68,14 +70,14 @@ PROVIDER_TIMEOUT_SECONDS=60
 POLL_INTERVAL_SECONDS=20
 ```
 
-Créez ensuite le propriétaire :
+Créez ensuite l’administrateur :
 
 ```powershell
 bun run owner:create
 bun run access:generate
 ```
 
-La clé Supabase secrète ne doit jamais être exposée dans le navigateur. `/api/config` ne renvoie ni URL Supabase, ni clé API. Toutes les opérations de données passent par l’API Elysia après vérification du cookie propriétaire. Une ancienne clé `SUPABASE_SERVICE_ROLE_KEY` reste acceptée uniquement pour faciliter une migration depuis les projets legacy.
+La clé Supabase secrète ne doit jamais être exposée dans le navigateur. La clé publiable sert uniquement au backend pour vérifier les identifiants Supabase ; `/api/config` ne renvoie ni URL Supabase, ni clé API. Les mots de passe et jetons Supabase ne sont jamais conservés dans la PWA : après authentification, l’API émet sa propre session opaque `HttpOnly`. Une ancienne clé `SUPABASE_SERVICE_ROLE_KEY` reste acceptée uniquement pour faciliter une migration depuis les projets legacy.
 
 ## Web Push sur iPhone
 
@@ -98,7 +100,7 @@ Sur l’iPhone 17 :
 1. Ouvrez le domaine HTTPS dans Safari.
 2. Touchez Partager, puis **Sur l’écran d’accueil** et laissez **Ouvrir comme app web** activé.
 3. Ouvrez PGA Guardian depuis son icône.
-4. Saisissez le code Guardian lors de la première ouverture. Le cookie sécurisé conserve ensuite cet iPhone connecté pendant six mois.
+4. Connectez-vous avec votre e-mail et votre mot de passe, ou créez un compte. Le code de secours reste réservé à l’administrateur.
 5. Ouvrez Réglages, puis touchez **Activer** dans Web Push iPhone.
 6. Envoyez une notification de test et verrouillez l’iPhone.
 
@@ -171,16 +173,18 @@ Le serveur Elysia sert la PWA et l’API sous la même origine. Les headers CSP,
 
 ## Données et sécurité
 
-- Toutes les tables personnelles restent protégées par RLS. L’application y accède uniquement depuis le serveur avec une clé secrète confinée à Railway et un `owner_id` fixe.
-- Le code propriétaire n’est stocké côté serveur que sous forme de SHA-256. La comparaison est constante et les tentatives sont limitées.
+- Toutes les tables personnelles restent protégées par RLS. L’API déduit systématiquement `owner_id` de la session vérifiée ; aucun identifiant envoyé par le client ne décide de l’accès aux données.
+- La migration multi-compte attribue les recherches et leurs données dérivées existantes à l’unique profil `is_admin`. Les profils créés ensuite ne reçoivent qu’une ligne de préférences vide.
+- Le code administrateur de secours n’est stocké côté serveur que sous forme de SHA-256. La comparaison est constante et les tentatives sont limitées.
 - Chaque connexion crée un jeton aléatoire opaque dont seul le hash est conservé dans Supabase. Le verrouillage révoque réellement la session et empêche la réutilisation de l’ancien cookie.
 - Le cookie de session est `HttpOnly`, `SameSite=Strict`, `Secure` en production et n’est donc ni lisible ni modifiable par le JavaScript de la PWA.
+- Les comptes standards sont limités à 20 recherches actives et l’administrateur à 100 afin de protéger la capacité du collecteur.
 - Les fonctions de claim ne sont exécutables que par `service_role`.
 - Les abonnements push expirés sont supprimés après une réponse 404/410.
 - Les logs sont structurés et n’incluent ni JWT, ni clés push, ni description complète d’annonce.
 - Le feed conserve 7 jours côté serveur. Les 500 annonces les plus récentes peuvent rester consultables hors ligne.
 - Les médias Vinted ne sont jamais copiés dans un stockage durable par le provider.
-- Le verrouillage efface la session, IndexedDB et les caches privés de la PWA.
+- La déconnexion retire l’abonnement push du compte, efface IndexedDB et les caches privés. Les clés de cache du Service Worker sont en plus cloisonnées par identifiant de compte.
 
 ## Structure
 
@@ -195,7 +199,7 @@ packages/contracts/       Types et validations partagés
 packages/catalog-provider/ Contrat, filtres, matching, parsing et provider Vinted
 supabase/migrations/      Schéma, index, RLS, Realtime et fonctions de claim
 assets/                   Source vectorielle originale de l’icône
-scripts/                  Assets Apple, VAPID et création du propriétaire
+scripts/                  Assets Apple, VAPID et création de l’administrateur
 e2e/                      Parcours Playwright
 ```
 
@@ -207,6 +211,6 @@ fichier central.
 
 ## Validation sur appareil réel
 
-Avant un usage quotidien, vérifiez sur un vrai iPhone 17/iOS 26 : splash clair/sombre, plein écran, Dynamic Island et safe areas, installation, code Guardian, persistance de session, permission push, réception écran verrouillé, clic profond, mode Concentration, 4G dégradée, consultation hors ligne, retour réseau et mise à jour de la PWA.
+Avant un usage quotidien, vérifiez sur un vrai iPhone 17/iOS 26 : splash clair/sombre, plein écran, Dynamic Island et safe areas, installation, inscription/confirmation e-mail, connexion administrateur, changement de compte, persistance de session, permission push, réception écran verrouillé, clic profond, mode Concentration, 4G dégradée, consultation hors ligne, retour réseau et mise à jour de la PWA.
 
 Le Web Push nécessite iOS 16.4 minimum et une installation sur l’écran d’accueil. Il n’exige pas de compte Apple Developer.
