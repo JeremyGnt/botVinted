@@ -124,7 +124,8 @@ export function SearchModal() {
     queryKey: ["vinted-brands", debouncedBrandSearch],
     queryFn: () => apiFetch<VintedBrandOption[]>(`/api/brands?q=${encodeURIComponent(debouncedBrandSearch)}`),
     enabled: searchModalOpen && stepIndex === 3 && debouncedBrandSearch.length > 0,
-    staleTime: 10 * 60_000
+    staleTime: 10 * 60_000,
+    retry: false
   });
   const displayedBrandResults = debouncedBrandSearch ? brandResults.data : popularVintedBrands;
   const categories = definitions.data?.categories ?? [];
@@ -329,7 +330,7 @@ export function SearchModal() {
       case "sizes":
         return <div className="sizes-step">{sizeGroup?.description && <p className="size-group-label">{sizeGroup.description}</p>}<div className="size-list">{sizeGroup?.options.map((option) => <button type="button" key={option.value} className={filters.sizes.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("sizes", option.value, option.label, setSizeLabels)}><span>{option.label}</span>{filters.sizes.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div></div>;
       case "brands":
-        return <div className="brands-step"><div className="brand-search"><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Rechercher une marque" autoComplete="off"/></div>{!brandSearch && <p className="step-hint">Marques populaires sur Vinted</p>}{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{!brandResults.isFetching && <div className="brand-results">{displayedBrandResults?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span>{brand.label}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{debouncedBrandSearch && displayedBrandResults?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
+        return <div className="brands-step"><div className="brand-search"><input value={brandSearch} onChange={(event) => setBrandSearch(event.target.value)} placeholder="Rechercher une marque" autoComplete="off"/></div>{!brandSearch && <p className="step-hint">Marques populaires sur Vinted</p>}{brandResults.isFetching && <p className="inline-loading">Recherche sur Vinted…</p>}{brandResults.isError && <div className="brand-search-error" role="alert"><p>La recherche de marques est momentanément indisponible.</p><button type="button" onClick={() => void brandResults.refetch()}>Réessayer</button></div>}{!brandResults.isFetching && !brandResults.isError && <div className="brand-results">{displayedBrandResults?.map((brand) => <button type="button" key={brand.value} className={filters.brands.includes(brand.value) ? "selected" : ""} onClick={() => toggleOption("brands", brand.value, brand.label, setBrandLabels)}><span>{brand.label}</span>{filters.brands.includes(brand.value) && <Icon name="check" size={18}/>}</button>)}{debouncedBrandSearch && displayedBrandResults?.length === 0 && <p>Aucune marque Vinted trouvée.</p>}</div>}</div>;
       case "conditions":
         return <div className="filter-chips vertical">{definitions.data?.conditions.map((option) => <button type="button" key={option.value} className={filters.conditions.includes(option.value) ? "selected" : ""} onClick={() => toggleOption("conditions", option.value)}>{option.label}{filters.conditions.includes(option.value) && <Icon name="check" size={17}/>}</button>)}</div>;
       case "colors": {

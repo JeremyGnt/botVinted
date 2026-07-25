@@ -61,6 +61,7 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   private lastNavigationAt = 0;
   private closing = false;
   private filterCatalogCache: { expiresAt: number; value: VintedFilterCatalog } | null = null;
+  private readonly brandSearches = new Map<string, Promise<VintedBrandOption[]>>();
 
   constructor(options: VintedPlaywrightProviderOptions = {}) {
     this.headless = options.headless ?? true;
@@ -109,8 +110,18 @@ export class VintedPlaywrightProvider implements CatalogProvider {
   async searchBrands(market: string, query: string): Promise<VintedBrandOption[]> {
     if (market !== "FR") throw new Error(`Marché Vinted non pris en charge : ${market}`);
     const keyword = query.trim();
-    return this.enqueue(async () => {
-      const raw = await this.helperRequest<{ brands?: RawVintedBrand[] }>("brands", { keyword }, 15_000);
+    if (!keyword) return [];
+    const cacheKey = keyword.toLocaleLowerCase("fr-FR");
+    const pending = this.brandSearches.get(cacheKey);
+    if (pending) return pending;
+
+    // Brand suggestions are an interactive API lookup on a dedicated Chromium
+    // page. They must not wait behind the serialized, rate-limited catalog polls.
+    const request = this.helperRequest<{ brands?: RawVintedBrand[] }>(
+      "brands",
+      { keyword, navigationTimeoutMs: this.navigationTimeoutMs },
+      this.navigationTimeoutMs + 10_000
+    ).then((raw) => {
       return (raw.brands ?? []).slice(0, 40).map((brand) => ({
         value: String(brand.id),
         label: brand.title,
@@ -118,6 +129,11 @@ export class VintedPlaywrightProvider implements CatalogProvider {
         itemCount: brand.item_count
       }));
     });
+    this.brandSearches.set(cacheKey, request);
+    void request.finally(() => {
+      if (this.brandSearches.get(cacheKey) === request) this.brandSearches.delete(cacheKey);
+    }).catch(() => undefined);
+    return request;
   }
 
   async baseline(search: SavedSearch): Promise<ProviderSearchResult> {

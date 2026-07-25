@@ -132,6 +132,52 @@ describe("matching du provider", () => {
     await provider.close?.();
   });
 
+  it("ne bloque pas la recherche interactive de marques derrière une collecte", async () => {
+    const provider = new VintedPlaywrightProvider({ navigationTimeoutMs: 7_000 });
+    let finishCollection!: (value: { cards: [] }) => void;
+    const collection = new Promise<{ cards: [] }>((resolve) => { finishCollection = resolve; });
+    const helperRequest = vi.fn(async (type: string, payload: object, timeoutMs: number) => {
+      if (type === "collect") return collection;
+      if (type === "brands") {
+        expect(payload).toEqual({ keyword: "Nike", navigationTimeoutMs: 7_000 });
+        expect(timeoutMs).toBe(17_000);
+        return { brands: [{ id: 53, title: "Nike", slug: "nike", item_count: 50_000_000 }] };
+      }
+      throw new Error(`Commande inattendue : ${type}`);
+    });
+    Object.assign(provider, { helperRequest });
+
+    const polling = provider.search({ ...search, query: "", includeTerms: [], filters: { ...search.filters, sizes: [] } });
+    await vi.waitFor(() => expect(helperRequest).toHaveBeenCalledWith("collect", expect.anything(), expect.any(Number)));
+
+    await expect(provider.searchBrands("FR", " Nike ")).resolves.toEqual([
+      { value: "53", label: "Nike", slug: "nike", itemCount: 50_000_000 }
+    ]);
+    expect(helperRequest).toHaveBeenCalledTimes(2);
+
+    finishCollection({ cards: [] });
+    await polling;
+  });
+
+  it("regroupe deux recherches de marques identiques en cours", async () => {
+    const provider = new VintedPlaywrightProvider({ navigationTimeoutMs: 5_000 });
+    type BrandResponse = { brands: Array<{ id: number; title: string; slug: string; item_count: number }> };
+    let finishBrands!: (value: BrandResponse) => void;
+    const brands = new Promise<BrandResponse>((resolve) => { finishBrands = resolve; });
+    const helperRequest = vi.fn(() => brands);
+    Object.assign(provider, { helperRequest });
+
+    const first = provider.searchBrands("FR", "Nike");
+    const second = provider.searchBrands("FR", "nike");
+    expect(helperRequest).toHaveBeenCalledTimes(1);
+
+    finishBrands({ brands: [{ id: 53, title: "Nike", slug: "nike", item_count: 50_000_000 }] });
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      [{ value: "53", label: "Nike", slug: "nike", itemCount: 50_000_000 }],
+      [{ value: "53", label: "Nike", slug: "nike", itemCount: 50_000_000 }]
+    ]);
+  });
+
   it("extrait toutes les photos de la galerie sérialisée d’une annonce", () => {
     const html = String.raw`<script>self.__next_f.push([1,"{\"data\":{\"name\":\"gallery\",\"data\":{\"item_id\":123,\"photos\":[{\"image_no\":2,\"width\":600,\"height\":800,\"url\":\"https://images1.vinted.net/t/photo-2/f800/image.webp?s=two\",\"thumbnails\":[]},{\"image_no\":1,\"width\":800,\"height\":600,\"url\":\"https://images1.vinted.net/t/photo-1/f800/image.webp?s=one\",\"thumbnails\":[]}]}}}"])</script>`;
     expect(extractVintedGalleryImages(html, "123", "Veste test")).toEqual([
